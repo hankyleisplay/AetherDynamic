@@ -8,6 +8,9 @@
   計時器取消鍵改膠囊按鈕。
 - 展開卡背景改歌曲封面放大模糊 + 深色遮罩。
 - 懸浮窗高度收合 56dp / 展開 216dp；spring 動畫與固定視窗保留，不閃爍。
+- App 內更新 release notes 支援 Markdown 渲染（標題/粗體/清單/連結）。
+- 正式簽章：只用 GitHub Secrets keystore，移除 fallback 與密碼字面值，
+  缺 secrets 時 Release 建置明確失敗。換簽章後舊版需先解除安裝。
 
 ## v0.1.2
 

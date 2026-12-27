@@ -21,41 +21,42 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // 簽章比照 AetherFiles：CI 有 secrets 就用正式金鑰，
-    // 沒有就用 repo 內的開源 fallback 金鑰（signing/ 目錄，CI 解碼後以環境變數傳入）。
+    // 正式簽章：只接受 CI 由 GitHub Secrets 注入的 keystore
+    // （ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD /
+    //  ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD，且 workflow 必須
+    //  設定 ANDROID_SIGNING_FORMAL=true）。repo 內不放任何金鑰與密碼；
+    // 舊 fallback 金鑰已公開，視同外洩，永不重用。
     val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-    val fallbackKeystoreFile = file("${rootDir}/signing/aetherdynamic-fallback.keystore")
+    val formalSigning = System.getenv("ANDROID_SIGNING_FORMAL") == "true"
 
     signingConfigs {
         create("release") {
             val envFile = envKeystorePath?.takeIf { it.isNotBlank() }?.let { file(it) }
-            when {
-                envFile != null && envFile.exists() -> {
-                    storeFile = envFile
-                    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "aetherdynamic2026"
-                    keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "aetherdynamic"
-                    keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: storePassword
-                    // fallback 金鑰是 PKCS12；JDK 的 PKCS12 實作也能讀 JKS，兩種都相容
-                    storeType = "PKCS12"
-                }
-                fallbackKeystoreFile.exists() -> {
-                    storeFile = fallbackKeystoreFile
-                    storePassword = "aetherdynamic2026"
-                    keyAlias = "aetherdynamic"
-                    keyPassword = "aetherdynamic2026"
-                    storeType = "PKCS12"
-                }
-                else -> {
-                    val debugConfig = signingConfigs.getByName("debug")
-                    storeFile = debugConfig.storeFile
-                    storePassword = debugConfig.storePassword
-                    keyAlias = debugConfig.keyAlias
-                    keyPassword = debugConfig.keyPassword
-                }
+            if (formalSigning && envFile != null && envFile.exists()) {
+                storeFile = envFile
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "aetherdynamic"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: storePassword
+                storeType = "PKCS12"
             }
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true
+        }
+    }
+
+    // 缺正式簽章 secrets 時，Release 建置明確失敗並說明，不靜默用其他金鑰
+    gradle.taskGraph.whenReady {
+        val releaseRequested = allTasks.any {
+            it.name.contains("Release") && !it.name.contains("Test")
+        }
+        if (releaseRequested && !formalSigning) {
+            throw GradleException(
+                "缺少正式簽章：請在 GitHub repo Settings > Secrets and variables > Actions " +
+                    "設定 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / " +
+                    "ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD，並由 workflow 設定 " +
+                    "ANDROID_SIGNING_FORMAL=true。步驟見 README「正式簽章」。"
+            )
         }
     }
 

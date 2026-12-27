@@ -32,8 +32,32 @@ Kotlin + Jetpack Compose Material 3，深藍 + 青色 Aether 風格，繁體中�
 - JDK 21、Android SDK 36、Gradle 8.13
 - CI（GitHub Actions）會跑單元測試、建置簽章 Release APK、
   產出 `SHA256SUMS.txt`，並在 Android 15 模擬器做冷啟動煙霧測試。
-- 簽章比照 AetherFiles：repo 有 `ANDROID_KEYSTORE_BASE64` 等 secrets 時用正式金鑰；
-  沒有時用 `signing/` 內的開源 fallback 金鑰（公開金鑰，僅供開源建置可覆蓋升級）。
+- 簽章只用正式金鑰（GitHub Secrets 注入），repo 內不放金鑰與密碼；
+  缺 secrets 時 Release 建置會明確失敗。設定步驟見下方「正式簽章」。
+
+## 正式簽章（維護者）
+
+Release APK 以維護者自己的 keystore 簽章，金鑰與密碼**只放在 GitHub Secrets**，
+不要 commit 進 repo、不要貼進聊天。舊版曾用 repo 內的 fallback 金鑰，
+該金鑰已公開、視同外洩，永不重用；換正式簽章後舊版無法覆蓋升級，
+使用者需先解除安裝舊版再裝新版（設定會重置）。
+
+1. 在自己電腦產生 keystore（密碼自己保管並備份，遺失就無法再更新 App）：
+
+   ```powershell
+   keytool -genkeypair -v -keystore aetherdynamic-release.keystore -alias aetherdynamic -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+2. 把 keystore 轉成 base64（單行）：
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("aetherdynamic-release.keystore")) | Set-Clipboard
+   ```
+
+3. 到 GitHub repo **Settings → Secrets and variables → Actions** 新增：
+   `ANDROID_KEYSTORE_BASE64`（上一步內容）、`ANDROID_KEYSTORE_PASSWORD`、
+   `ANDROID_KEY_ALIAS`（`aetherdynamic`）、`ANDROID_KEY_PASSWORD`。
+4. 之後打 tag，CI 會用正式金鑰簽章；缺任一 secret 時 CI 明確報錯中止。
 
 ## 已知限制
 

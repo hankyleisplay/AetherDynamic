@@ -58,6 +58,7 @@ import com.aether.dynamic.island.IslandCapsule
 import com.aether.dynamic.island.IslandService
 import com.aether.dynamic.island.IslandSettings
 import com.aether.dynamic.island.MediaState
+import com.aether.dynamic.ui.MarkdownText
 import com.aether.dynamic.island.Prefs
 import com.aether.dynamic.island.TimerState
 import com.aether.dynamic.notify.DynamicNotificationListener
@@ -513,11 +514,7 @@ private fun UpdateSection() {
         val notes = release?.notes
         if (!notes.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(
-                notes.take(600),
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-            )
+            MarkdownText(markdown = notes)
         }
         Spacer(Modifier.height(6.dp))
         Text(
