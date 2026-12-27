@@ -22,7 +22,8 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -211,12 +212,23 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     val now = nowMillis
 
                     val mode = resolveMode(settings, media, transient, timer, now)
+                    // 視窗固定尺寸、膠囊在裡面動畫：展開先放大視窗再讓膠囊
+                    // spring 長大；收合等動畫跑完才縮小視窗，避免裁切。
+                    // 動畫期間視窗尺寸不變，不會每幀 resize 造成閃爍。
+                    LaunchedEffect(expanded) {
+                        if (expanded) {
+                            applyWindowLayout()
+                        } else {
+                            delay(420)
+                            applyWindowLayout()
+                        }
+                    }
                     Box(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = when (settings.alignment) {
-                            0 -> Alignment.CenterStart
-                            2 -> Alignment.CenterEnd
-                            else -> Alignment.Center
+                            0 -> Alignment.TopStart
+                            2 -> Alignment.TopEnd
+                            else -> Alignment.TopCenter
                         },
                     ) {
                     IslandCapsule(
@@ -256,17 +268,20 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             2 -> Gravity.TOP or Gravity.END
             else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
-        // 固定寬度（展開卡上限 372dp + 邊距，螢幕較窄時縮到螢幕寬 -16dp）：
-        // 展開/收合時視窗寬度不變，只變高度，避免 resize 閃爍與右緣裁切；
+        // 固定尺寸視窗（寬：展開卡上限 372dp + 邊距，螢幕較窄時縮到
+        // 螢幕寬 -16dp；高：收合 72dp / 展開 200dp，一次切換）：
+        // 膠囊在固定視窗內 spring 動畫縮放，視窗不跟著每幀 resize，
+        // 不閃爍、不裁切；收合態視窗矮，透明區擋觸控的範圍最小。
         // 平板橫向時視窗置中，膠囊在視窗內置中。
         val screenWidthPx = resources.displayMetrics.widthPixels
         val windowWidthPx = minOf(
             (388 * density).toInt(),
             screenWidthPx - (16 * density).toInt(),
         ).coerceAtLeast((200 * density).toInt())
+        val windowHeightPx = ((if (IslandBus.expanded.value) 200 else 72) * density).toInt()
         return WindowManager.LayoutParams(
             windowWidthPx,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowHeightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,

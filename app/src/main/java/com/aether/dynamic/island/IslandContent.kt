@@ -1,6 +1,12 @@
 package com.aether.dynamic.island
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -38,6 +44,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -85,13 +92,57 @@ fun IslandCapsule(
     onCancelTimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(if (expanded) 28.dp else 50.dp)
-    // 注意：不要用 animateContentSize。懸浮窗是 WRAP_CONTENT，尺寸動畫每幀
-    // resize 視窗會與波形/每秒媒體更新互相打架，實機表現為展開後一直閃爍、
-    // 右緣被裁切。展開/收合改為即時切換，視窗只 resize 一次。
+    // 動畫做法（v0.1.2）：懸浮窗是固定尺寸（寬 388dp、高度依展開狀態
+    // 一次切換，見 IslandService），膠囊在固定視窗內用 animateContentSize
+    // spring 動畫縮放，視窗不會每幀 resize，所以不會重蹈 v0.1.0 閃爍。
+    val cornerRadius by animateDpAsState(
+        targetValue = if (expanded) 28.dp else 50.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "cornerRadius",
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    val verticalPadding by animateDpAsState(
+        targetValue = (if (expanded) 14f else 9 * scale).dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+        label = "verticalPadding",
+    )
+    // 通知/充電/計時結束彈入：膠囊整體 spring 彈一下（只動 graphicsLayer）
+    val transientKey = (mode as? CapsuleMode.Transient)?.event?.let { e ->
+        when (e) {
+            is TransientEvent.Notification -> "n:${e.appLabel}:${e.title}:${e.expiresAtMillis}"
+            is TransientEvent.Charging -> "c:${e.plugged}:${e.percent}:${e.expiresAtMillis}"
+            is TransientEvent.TimerDone -> "t:${e.expiresAtMillis}"
+        }
+    }
+    val popScale = remember { Animatable(1f) }
+    LaunchedEffect(transientKey) {
+        if (transientKey != null) {
+            popScale.snapTo(0.82f)
+            popScale.animateTo(
+                1f,
+                spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+    }
+    // 展開/收合與模式切換時內容淡入（key 只看類型，不受每秒進度更新影響）
+    val contentKey = "$expanded:${mode::class.simpleName}:$transientKey"
+    val contentAlpha = remember { Animatable(1f) }
+    LaunchedEffect(contentKey) {
+        contentAlpha.snapTo(0.35f)
+        contentAlpha.animateTo(1f, tween(durationMillis = 200))
+    }
     Box(
         modifier = modifier
             .widthIn(max = 372.dp)
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                alignment = Alignment.TopCenter,
+            )
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
             .clip(shape)
             .background(Color(0xF20B1220))
             .border(1.dp, AetherCyan.copy(alpha = 0.55f), shape)
@@ -108,9 +159,10 @@ fun IslandCapsule(
             }
             .padding(
                 horizontal = (16 * scale).dp,
-                vertical = (if (expanded) 14f else 9 * scale).dp,
+                vertical = verticalPadding,
             )
     ) {
+      Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
         if (expanded) {
             ExpandedContent(
                 mode = mode,
@@ -123,6 +175,7 @@ fun IslandCapsule(
         } else {
             CompactContent(mode = mode, scale = scale)
         }
+      }
     }
 }
 
@@ -226,11 +279,26 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
         }
 
         is TransientEvent.Charging -> {
+            val pulse = rememberInfiniteTransition(label = "chargingPulse")
+            val pulseScale by pulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.22f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 550),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "chargingIconScale",
+            )
             Icon(
                 Icons.Filled.BatteryChargingFull,
                 contentDescription = "充電",
                 tint = Color(0xFF4ADE80),
-                modifier = Modifier.size((20 * scale).dp),
+                modifier = Modifier
+                    .size((20 * scale).dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    },
             )
             Text(
                 text = if (event.plugged) "充電中 ${event.percent}%" else "已拔除 ${event.percent}%",
@@ -461,6 +529,12 @@ private fun AlbumArt(media: MediaState, sizeDp: Int) {
 @Composable
 private fun Waveform(playing: Boolean, scale: Float) {
     val transition = rememberInfiniteTransition(label = "waveform")
+    // 播放/暫停切換時波形高度平滑收放，不瞬間跳
+    val playAmount by animateFloatAsState(
+        targetValue = if (playing) 1f else 0f,
+        animationSpec = tween(durationMillis = 350),
+        label = "waveformPlayAmount",
+    )
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -477,7 +551,7 @@ private fun Waveform(playing: Boolean, scale: Float) {
                 ),
                 label = "bar$index",
             )
-            val heightFraction = if (playing) fraction else 0.3f
+            val heightFraction = 0.3f + (fraction - 0.3f) * playAmount
             // 固定尺寸 + graphicsLayer scaleY：只重繪不重新 layout，
             // 避免波形每幀改變高度觸發膠囊/視窗尺寸抖動
             Box(
