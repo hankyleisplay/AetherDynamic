@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -50,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -159,12 +161,36 @@ fun IslandCapsule(
                     onToggleExpand()
                 }
             }
-            .padding(
-                horizontal = (if (expanded) 18f else 14f * scale).dp,
-                vertical = verticalPadding,
-            )
     ) {
-      Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
+      // 展開卡背景：歌曲封面放大模糊 + 深色遮罩，文字保持可讀
+      val coverArt = (mode as? CapsuleMode.Music)?.media?.art
+      if (expanded && coverArt != null) {
+          Image(
+              painter = BitmapPainter(coverArt.asImageBitmap()),
+              contentDescription = null,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                  .matchParentSize()
+                  .graphicsLayer {
+                      scaleX = 1.25f
+                      scaleY = 1.25f
+                  }
+                  .blur(28.dp),
+          )
+          Box(
+              Modifier
+                  .matchParentSize()
+                  .background(Color.Black.copy(alpha = 0.58f))
+          )
+      }
+      Box(
+          Modifier
+              .graphicsLayer { alpha = contentAlpha.value }
+              .padding(
+                  horizontal = (if (expanded) 18f else 14f * scale).dp,
+                  vertical = verticalPadding,
+              )
+      ) {
         if (expanded) {
             ExpandedContent(
                 mode = mode,
@@ -428,8 +454,6 @@ private fun ExpandedContent(
                         onClick = onNext,
                     )
                 }
-                // 展開卡底部大封面展示
-                BigAlbumArt(media = mode.media)
             }
 
             is CapsuleMode.Timer -> {
@@ -753,39 +777,6 @@ private fun ControlButton(
             tint = tint,
             modifier = Modifier.size(iconSizeDp.dp),
         )
-    }
-}
-
-/** 展開卡底部的大封面：滿寬、圓角裁切；無封面時顯示音樂圖示佔位 */
-@Composable
-private fun BigAlbumArt(media: MediaState) {
-    val shape = RoundedCornerShape(24.dp)
-    if (media.art != null) {
-        Image(
-            painter = BitmapPainter(media.art.asImageBitmap()),
-            contentDescription = "歌曲封面放大圖",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(168.dp)
-                .clip(shape),
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(168.dp)
-                .clip(shape)
-                .background(Color(0xFF12303F)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.MusicNote,
-                contentDescription = "音樂",
-                tint = AetherCyan,
-                modifier = Modifier.size(64.dp),
-            )
-        }
     }
 }
 
