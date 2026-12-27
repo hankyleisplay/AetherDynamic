@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
@@ -20,7 +21,11 @@ import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
@@ -113,6 +118,11 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyWindowLayout()
+    }
+
     override fun onDestroy() {
         IslandBus.setServiceRunning(false)
         IslandBus.setExpanded(false)
@@ -201,12 +211,20 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     val now = nowMillis
 
                     val mode = resolveMode(settings, media, transient, timer, now)
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = when (settings.alignment) {
+                            0 -> Alignment.CenterStart
+                            2 -> Alignment.CenterEnd
+                            else -> Alignment.Center
+                        },
+                    ) {
                     IslandCapsule(
                         mode = mode,
                         expanded = expanded,
                         scale = settings.scale,
                         batteryPercent = battery,
-                        onToggleExpand = { IslandBus.setExpanded(!expanded) },
+                        onToggleExpand = { IslandBus.toggleExpanded() },
                         onNotificationClick = { event ->
                             try {
                                 event.contentIntent?.send()
@@ -223,6 +241,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                             IslandBus.setExpanded(false)
                         },
                     )
+                    }
                 }
             }
         }
@@ -237,8 +256,16 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             2 -> Gravity.TOP or Gravity.END
             else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
+        // 固定寬度（展開卡上限 372dp + 邊距，螢幕較窄時縮到螢幕寬 -16dp）：
+        // 展開/收合時視窗寬度不變，只變高度，避免 resize 閃爍與右緣裁切；
+        // 平板橫向時視窗置中，膠囊在視窗內置中。
+        val screenWidthPx = resources.displayMetrics.widthPixels
+        val windowWidthPx = minOf(
+            (388 * density).toInt(),
+            screenWidthPx - (16 * density).toInt(),
+        ).coerceAtLeast((200 * density).toInt())
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

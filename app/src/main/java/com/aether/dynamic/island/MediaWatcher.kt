@@ -65,17 +65,31 @@ class MediaWatcher(private val context: Context) {
         } else 0L
 
         val pkg = controller.packageName ?: ""
+        val previous = IslandBus.media.value
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: "未知歌曲"
+        // 收合時進度看不到：只有播放位置在變就不要每秒推新狀態，
+        // 避免膠囊每秒重組閃爍；展開時才需要即時進度
+        if (previous != null && !IslandBus.expanded.value &&
+            previous.packageName == pkg && previous.title == title &&
+            previous.isPlaying == isPlaying &&
+            previous.durationMs ==
+            (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+        ) {
+            return true
+        }
         IslandBus.setMedia(
             MediaState(
                 packageName = pkg,
                 appLabel = appLabel(pkg),
-                title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                    ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-                    ?: "未知歌曲",
+                title = title,
                 artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                     ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                     ?: "",
-                art = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                // 同一首歌沿用舊封面 Bitmap，避免每秒換新實例造成封面閃爍
+                art = if (previous?.title == title && previous.art != null) previous.art
+                else metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART),
                 isPlaying = isPlaying,
                 positionMs = position,

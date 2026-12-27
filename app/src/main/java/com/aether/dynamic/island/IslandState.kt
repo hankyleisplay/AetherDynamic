@@ -133,4 +133,14 @@ object IslandBus {
     fun setTimer(state: TimerState) { _timer.value = state }
     fun setBatteryPercent(percent: Int) { _batteryPercent.value = percent }
     fun setExpanded(expanded: Boolean) { _expanded.value = expanded }
+
+    private var lastToggleAtMillis: Long = 0
+
+    /** 切換展開/收合，400ms 內重複點擊忽略，避免連點或事件重送造成抖動 */
+    fun toggleExpanded() {
+        val now = System.currentTimeMillis()
+        if (now - lastToggleAtMillis < 400) return
+        lastToggleAtMillis = now
+        _expanded.value = !_expanded.value
+    }
 }
