@@ -269,7 +269,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
         }
         // 固定尺寸視窗（寬：展開卡上限 372dp + 邊距，螢幕較窄時縮到
-        // 螢幕寬 -16dp；高：收合 56dp / 展開 216dp，一次切換）：
+        // 螢幕寬 -16dp；高：收合 56dp / 展開 404dp（含底部大封面），一次切換）：
         // 膠囊在固定視窗內 spring 動畫縮放，視窗不跟著每幀 resize，
         // 不閃爍、不裁切；收合態視窗矮，透明區擋觸控的範圍最小。
         // 平板橫向時視窗置中，膠囊在視窗內置中。
@@ -278,7 +278,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             (388 * density).toInt(),
             screenWidthPx - (16 * density).toInt(),
         ).coerceAtLeast((200 * density).toInt())
-        val windowHeightPx = ((if (IslandBus.expanded.value) 216 else 56) * density).toInt()
+        val windowHeightPx = ((if (IslandBus.expanded.value) 404 else 56) * density).toInt()
         return WindowManager.LayoutParams(
             windowWidthPx,
             windowHeightPx,

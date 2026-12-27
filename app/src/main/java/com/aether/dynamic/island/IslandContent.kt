@@ -428,6 +428,8 @@ private fun ExpandedContent(
                         onClick = onNext,
                     )
                 }
+                // 展開卡底部大封面展示
+                BigAlbumArt(media = mode.media)
             }
 
             is CapsuleMode.Timer -> {
@@ -751,6 +753,39 @@ private fun ControlButton(
             tint = tint,
             modifier = Modifier.size(iconSizeDp.dp),
         )
+    }
+}
+
+/** 展開卡底部的大封面：滿寬、圓角裁切；無封面時顯示音樂圖示佔位 */
+@Composable
+private fun BigAlbumArt(media: MediaState) {
+    val shape = RoundedCornerShape(24.dp)
+    if (media.art != null) {
+        Image(
+            painter = BitmapPainter(media.art.asImageBitmap()),
+            contentDescription = "歌曲封面放大圖",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(shape),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(shape)
+                .background(Color(0xFF12303F)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.MusicNote,
+                contentDescription = "音樂",
+                tint = AetherCyan,
+                modifier = Modifier.size(64.dp),
+            )
+        }
     }
 }
 
