@@ -55,7 +55,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Prepare signing keystore
+      # 正式簽章：只用 GitHub Secrets，缺 secrets 明確失敗，不用 fallback 金鑰
+      - name: Prepare signing keystore (formal, from secrets)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -64,20 +65,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          KEYSTORE="$RUNNER_TEMP/aetherdynamic-release.keystore"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
-            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:-aetherdynamic2026}" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-aetherdynamic}" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD:-aetherdynamic2026}}" >> "$GITHUB_ENV"
-          else
-            tr -d '[:space:]' < signing/aetherdynamic-fallback.keystore.base64 | base64 -d > "$KEYSTORE"
-            echo "ANDROID_KEYSTORE_PASSWORD=aetherdynamic2026" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=aetherdynamic" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASSWORD=aetherdynamic2026" >> "$GITHUB_ENV"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::缺少正式簽章 secrets：請設定 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD（步驟見 README「正式簽章」）。Release 建置中止，不使用 fallback 金鑰。"
+            exit 1
           fi
+          KEYSTORE="$RUNNER_TEMP/aetherdynamic-release.keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
           chmod 600 "$KEYSTORE"
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-aetherdynamic}" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+          echo "ANDROID_SIGNING_FORMAL=true" >> "$GITHUB_ENV"
+          echo "Using formal signing keystore from repository secrets."
       - name: Build signed Release APK
         run: gradle :app:assembleRelease --no-daemon
       - name: Verify APK signature and permissions
