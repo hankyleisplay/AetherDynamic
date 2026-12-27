@@ -1,0 +1,210 @@
+name: Android CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-test:
+    name: Verify & Run Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Verify release notes file
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          NOTES_FILE="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ ! -f "$NOTES_FILE" ] || [ -z "$(tr -d '[:space:]' < "$NOTES_FILE")" ]; then
+            echo "Error: Release notes missing or empty: $NOTES_FILE" >&2
+            exit 1
+          fi
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Run unit tests & build Debug APK
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+  release-build:
+    name: Build & Sign Release APK
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [verify-and-test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Prepare signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/aetherdynamic-release.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE"
+            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD:-aetherdynamic2026}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS:-aetherdynamic}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD:-aetherdynamic2026}}" >> "$GITHUB_ENV"
+          else
+            tr -d '[:space:]' < signing/aetherdynamic-fallback.keystore.base64 | base64 -d > "$KEYSTORE"
+            echo "ANDROID_KEYSTORE_PASSWORD=aetherdynamic2026" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=aetherdynamic" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=aetherdynamic2026" >> "$GITHUB_ENV"
+          fi
+          chmod 600 "$KEYSTORE"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+      - name: Build signed Release APK
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Verify APK signature and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then VERSION_LABEL="${GITHUB_REF_NAME}"; else VERSION_LABEL="v0.1.0-ci"; fi
+          mkdir -p release-out
+          APK_OUT="release-out/AetherDynamic-${VERSION_LABEL}-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          BUILD_TOOLS="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
+          PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$APK_OUT")"
+          echo "$PERMS"
+          for P in android.permission.SYSTEM_ALERT_WINDOW android.permission.FOREGROUND_SERVICE android.permission.INTERNET android.permission.REQUEST_INSTALL_PACKAGES android.permission.POST_NOTIFICATIONS; do
+            echo "$PERMS" | grep -q "$P" || { echo "Missing $P" >&2; exit 1; }
+          done
+          (cd release-out && sha256sum "AetherDynamic-${VERSION_LABEL}-release.apk" > SHA256SUMS.txt)
+          cat release-out/SHA256SUMS.txt
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherdynamic-release-apk
+          if-no-files-found: error
+          path: release-out/*
+  emulator-smoke-test:
+    name: Emulator Cold-Start Smoke Test (Android 15)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [release-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download signed Release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: aetherdynamic-release-apk
+          path: apk-under-test
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android Emulator & Android 15 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$ANDROID_SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo "ANDROID_HOME=$ANDROID_SDK" >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK/emulator" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+      - name: Check KVM and create AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "no" | avdmanager create avd --force --name "aether_dynamic_api35" --package "system-images;android-35;google_apis;x86_64" --device "pixel_6"
+      - name: Boot emulator, install APK, verify home
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-artifacts
+          APK_FILE="$(find apk-under-test -type f -name '*.apk' | head -n 1)"
+          emulator -avd aether_dynamic_api35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -no-snapshot-save > smoke-artifacts/emulator-boot.log 2>&1 &
+          EMU_PID=$!
+          trap 'kill $EMU_PID 2>/dev/null || true; adb emu kill 2>/dev/null || true' EXIT
+          BOOT_DONE=""
+          for i in $(seq 1 150); do
+            BOOT_DONE="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            [ "$BOOT_DONE" = "1" ] && break
+            sleep 2
+          done
+          [ "$BOOT_DONE" = "1" ] || { echo "Emulator boot timeout" >&2; exit 1; }
+          sleep 5
+          adb shell wm dismiss-keyguard || true
+          adb install -r "$APK_FILE"
+          adb logcat -c
+          adb shell am start -W -S -n com.aether.dynamic/.MainActivity
+          sleep 6
+          adb logcat -d > smoke-artifacts/emulator-logcat.txt || true
+          adb shell uiautomator dump /sdcard/window_dump.xml || true
+          adb pull /sdcard/window_dump.xml smoke-artifacts/emulator-window-dump.xml || true
+          APP_PID="$(adb shell pidof com.aether.dynamic | tr -d '\r' || true)"
+          [ -n "$APP_PID" ] || { echo "App not running" >&2; exit 1; }
+          grep -q "Aether Dynamic" smoke-artifacts/emulator-window-dump.xml || { echo "Home text not found" >&2; exit 1; }
+          grep -q "啟動動態島" smoke-artifacts/emulator-window-dump.xml || { echo "Start button not found" >&2; exit 1; }
+          echo "SUCCESS: cold start OK"
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-artifacts
+          if-no-files-found: warn
+          path: smoke-artifacts/*
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-build, emulator-smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: aetherdynamic-release-apk
+          path: release-artifacts
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="docs/releases/${GITHUB_REF_NAME}.md"
+          [ -s "$NOTES_FILE" ] || { echo "Notes missing" >&2; exit 1; }
+          mapfile -t ASSETS < <(find release-artifacts -type f \( -name '*.apk' -o -name 'SHA256SUMS.txt' \) | sort)
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${ASSETS[@]}" --clobber
+            gh release edit "${GITHUB_REF_NAME}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${GITHUB_REF_NAME}" "${ASSETS[@]}" --title "AetherDynamic ${GITHUB_REF_NAME}" --notes-file "${NOTES_FILE}"
+          fi
