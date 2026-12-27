@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +40,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
@@ -96,13 +98,13 @@ fun IslandCapsule(
     // 一次切換，見 IslandService），膠囊在固定視窗內用 animateContentSize
     // spring 動畫縮放，視窗不會每幀 resize，所以不會重蹈 v0.1.0 閃爍。
     val cornerRadius by animateDpAsState(
-        targetValue = if (expanded) 28.dp else 50.dp,
+        targetValue = if (expanded) 34.dp else 50.dp,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "cornerRadius",
     )
     val shape = RoundedCornerShape(cornerRadius)
     val verticalPadding by animateDpAsState(
-        targetValue = (if (expanded) 14f else 9 * scale).dp,
+        targetValue = (if (expanded) 16f else 6f * scale).dp,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
         label = "verticalPadding",
     )
@@ -144,8 +146,8 @@ fun IslandCapsule(
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .clip(shape)
-            .background(Color(0xF20B1220))
-            .border(1.dp, AetherCyan.copy(alpha = 0.55f), shape)
+            .background(Color(0xF2050A14))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -158,7 +160,7 @@ fun IslandCapsule(
                 }
             }
             .padding(
-                horizontal = (16 * scale).dp,
+                horizontal = (if (expanded) 18f else 14f * scale).dp,
                 vertical = verticalPadding,
             )
     ) {
@@ -183,35 +185,35 @@ fun IslandCapsule(
 private fun CompactContent(mode: CapsuleMode, scale: Float) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.widthIn(max = 320.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.widthIn(max = 300.dp),
     ) {
         when (mode) {
             is CapsuleMode.Idle -> {
                 Box(
                     Modifier
-                        .size((8 * scale).dp)
+                        .size((7 * scale).dp)
                         .clip(CircleShape)
                         .background(AetherCyan)
                 )
                 Text(
                     text = SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date()),
                     color = Color.White,
-                    fontSize = (13 * scale).sp,
+                    fontSize = (12.5f * scale).sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
 
             is CapsuleMode.Music -> {
-                AlbumArt(media = mode.media, sizeDp = (26 * scale).toInt())
+                AlbumArt(media = mode.media, sizeDp = (24 * scale).toInt())
                 Text(
                     text = mode.media.title,
                     color = Color.White,
-                    fontSize = (13 * scale).sp,
+                    fontSize = (12.5f * scale).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 150.dp),
+                    modifier = Modifier.widthIn(max = 132.dp),
                 )
                 Waveform(playing = mode.media.isPlaying, scale = scale)
             }
@@ -221,12 +223,12 @@ private fun CompactContent(mode: CapsuleMode, scale: Float) {
                     Icons.Filled.Timer,
                     contentDescription = "計時器",
                     tint = AetherCyan,
-                    modifier = Modifier.size((18 * scale).dp),
+                    modifier = Modifier.size((16 * scale).dp),
                 )
                 Text(
                     text = Format.duration(mode.remainingMs),
                     color = Color.White,
-                    fontSize = (14 * scale).sp,
+                    fontSize = (13 * scale).sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -335,8 +337,8 @@ private fun ExpandedContent(
     onCancelTimer: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.widthIn(min = 260.dp, max = 324.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.widthIn(min = 292.dp, max = 336.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         when (mode) {
             is CapsuleMode.Music -> {
@@ -344,21 +346,21 @@ private fun ExpandedContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    AlbumArt(media = mode.media, sizeDp = 52)
+                    AlbumArt(media = mode.media, sizeDp = 56)
                     Column(Modifier.weight(1f)) {
                         Text(
                             mode.media.title,
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             listOf(mode.media.artist, mode.media.appLabel)
                                 .filter { it.isNotBlank() }.joinToString(" · "),
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.60f),
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -372,22 +374,234 @@ private fun ExpandedContent(
                                 .coerceIn(0f, 1f)
                         },
                         color = AetherCyan,
-                        trackColor = Color.White.copy(alpha = 0.15f),
+                        trackColor = Color.White.copy(alpha = 0.14f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
                     )
                     Row(Modifier.fillMaxWidth()) {
                         Text(
                             Format.duration(mode.media.positionMs),
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.55f),
                             fontSize = 11.sp,
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
                             Format.duration(mode.media.durationMs),
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ControlButton(
+                        icon = Icons.Filled.SkipPrevious,
+                        contentDescription = "上一首",
+                        sizeDp = 48,
+                        iconSizeDp = 24,
+                        background = Color.White.copy(alpha = 0.10f),
+                        tint = Color.White,
+                        onClick = onPrevious,
+                    )
+                    ControlButton(
+                        icon = if (mode.media.isPlaying) Icons.Filled.Pause
+                        else Icons.Filled.PlayArrow,
+                        contentDescription = if (mode.media.isPlaying) "暫停" else "播放",
+                        sizeDp = 58,
+                        iconSizeDp = 30,
+                        background = AetherCyan,
+                        tint = Color(0xFF04222E),
+                        onClick = onPlayPause,
+                    )
+                    ControlButton(
+                        icon = Icons.Filled.SkipNext,
+                        contentDescription = "下一首",
+                        sizeDp = 48,
+                        iconSizeDp = 24,
+                        background = Color.White.copy(alpha = 0.10f),
+                        tint = Color.White,
+                        onClick = onNext,
+                    )
+                }
+            }
+
+            is CapsuleMode.Timer -> {
+                Icon(
+                    Icons.Filled.Timer,
+                    contentDescription = "計時器",
+                    tint = AetherCyan,
+                    modifier = Modifier.size((16 * scale).dp),
+                )
+                Text(
+                    text = Format.duration(mode.remainingMs),
+                    color = Color.White,
+                    fontSize = (13 * scale).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            is CapsuleMode.Transient -> TransientCompact(event = mode.event, scale = scale)
+        }
+    }
+}
+
+@Composable
+private fun TransientCompact(event: TransientEvent, scale: Float) {
+    when (event) {
+        is TransientEvent.Notification -> {
+            if (event.icon != null) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.widget.ImageView(ctx).apply {
+                            setImageDrawable(event.icon)
+                        }
+                    },
+                    modifier = Modifier.size((22 * scale).dp),
+                )
+            } else {
+                Icon(
+                    Icons.Filled.Notifications,
+                    contentDescription = "通知",
+                    tint = AetherCyan,
+                    modifier = Modifier.size((18 * scale).dp),
+                )
+            }
+            Column(Modifier.widthIn(max = 220.dp)) {
+                Text(
+                    text = event.title.ifBlank { event.appLabel },
+                    color = Color.White,
+                    fontSize = (13 * scale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (event.text.isNotBlank()) {
+                    Text(
+                        text = event.text,
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = (11 * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        is TransientEvent.Charging -> {
+            val pulse = rememberInfiniteTransition(label = "chargingPulse")
+            val pulseScale by pulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.22f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 550),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "chargingIconScale",
+            )
+            Icon(
+                Icons.Filled.BatteryChargingFull,
+                contentDescription = "充電",
+                tint = Color(0xFF4ADE80),
+                modifier = Modifier
+                    .size((20 * scale).dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                    },
+            )
+            Text(
+                text = if (event.plugged) "充電中 ${event.percent}%" else "已拔除 ${event.percent}%",
+                color = Color.White,
+                fontSize = (13 * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        is TransientEvent.TimerDone -> {
+            Icon(
+                Icons.Filled.Timer,
+                contentDescription = "計時結束",
+                tint = Color(0xFFFBBF24),
+                modifier = Modifier.size((18 * scale).dp),
+            )
+            Text(
+                text = "時間到！",
+                color = Color.White,
+                fontSize = (13 * scale).sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedContent(
+    mode: CapsuleMode,
+    batteryPercent: Int,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onCancelTimer: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.widthIn(min = 292.dp, max = 336.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when (mode) {
+            is CapsuleMode.Music -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AlbumArt(media = mode.media, sizeDp = 56)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            mode.media.title,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            listOf(mode.media.artist, mode.media.appLabel)
+                                .filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Color.White.copy(alpha = 0.60f),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Waveform(playing = mode.media.isPlaying, scale = 1.2f)
+                }
+                if (mode.media.durationMs > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (mode.media.positionMs.toFloat() / mode.media.durationMs)
+                                .coerceIn(0f, 1f)
+                        },
+                        color = AetherCyan,
+                        trackColor = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(
+                            Format.duration(mode.media.positionMs),
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 11.sp,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            Format.duration(mode.media.durationMs),
+                            color = Color.White.copy(alpha = 0.55f),
                             fontSize = 11.sp,
                         )
                     }
@@ -439,9 +653,10 @@ private fun ExpandedContent(
                         color = Color(0xFFF87171),
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
+                            .background(Color(0xFFF87171).copy(alpha = 0.14f))
                             .clickable { onCancelTimer() }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
                 if (mode.totalMs > 0) {
@@ -453,8 +668,8 @@ private fun ExpandedContent(
                         trackColor = Color.White.copy(alpha = 0.15f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp)),
                     )
                 }
             }
@@ -495,9 +710,53 @@ private fun ExpandedContent(
     }
 }
 
+
+/** 圓形播放控制按鈕：獨立圓鈕背景 + ripple + 按下縮放回饋，圖示置中 */
+@Composable
+private fun ControlButton(
+    icon: ImageVector,
+    contentDescription: String,
+    sizeDp: Int,
+    iconSizeDp: Int,
+    background: Color,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
+        label = "controlPressScale",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(CircleShape)
+            .background(background)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = tint),
+                onClick = onClick,
+            ),
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSizeDp.dp),
+        )
+    }
+}
+
 @Composable
 private fun AlbumArt(media: MediaState, sizeDp: Int) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape((sizeDp / 4).dp)
     if (media.art != null) {
         Image(
             painter = BitmapPainter(media.art.asImageBitmap()),
@@ -538,7 +797,7 @@ private fun Waveform(playing: Boolean, scale: Float) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.height((18 * scale).dp),
+        modifier = Modifier.height((14 * scale).dp),
     ) {
         val phases = listOf(0, 150, 300, 450)
         phases.forEachIndexed { index, delay ->
@@ -557,7 +816,7 @@ private fun Waveform(playing: Boolean, scale: Float) {
             Box(
                 Modifier
                     .width((3 * scale).dp)
-                    .height((18 * scale).dp)
+                    .height((14 * scale).dp)
                     .graphicsLayer {
                         scaleY = heightFraction
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
