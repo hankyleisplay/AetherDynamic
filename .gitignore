@@ -1,0 +1,12 @@
+*.iml
+.gradle/
+local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+# 解碼後的 fallback 金鑰不進 repo（只進 base64 版）
+signing/*.keystore

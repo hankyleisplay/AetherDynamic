@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 動態島膠囊：深色膠囊 + 青色光邊 + 波形 -->
+    <path
+        android:fillColor="#0B1220"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="3"
+        android:pathData="M36,40h36a14,14 0,0 1,14 14,14 14,0 0,1 -14,14h-36a14,14 0,0 1,-14 -14,14 14,0 0,1 14,-14z" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M36,54m-4.5,0a4.5,4.5 0,1 0,9 0a4.5,4.5 0,1 0,-9 0" />
+    <path
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M50,49v10M57,45v18M64,50v8M71,47v14" />
+</vector>
