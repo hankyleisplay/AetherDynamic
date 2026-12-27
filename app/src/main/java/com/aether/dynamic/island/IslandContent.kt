@@ -98,7 +98,7 @@ fun IslandCapsule(
             }
             .padding(
                 horizontal = (16 * scale).dp,
-                vertical = (if (expanded) 14 else 9 * scale).dp,
+                vertical = (if (expanded) 14f else 9 * scale).dp,
             )
     ) {
         if (expanded) {
