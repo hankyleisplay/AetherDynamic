@@ -1,6 +1,14 @@
 package com.aether.dynamic
 
 import android.Manifest
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.LaunchedEffect
+import com.aether.dynamic.island.LiveFeed
+import com.aether.dynamic.island.TransientEvent
+import com.aether.dynamic.island.Pill
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -112,7 +120,14 @@ private fun SettingsScreen() {
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {
-        Prefs.save(context, transform(settings))
+        val next = transform(settings)
+        Prefs.save(context, next)
+        if (next.privateText != settings.privateText || next.live != settings.live ||
+            next.blocked != settings.blocked || next.musicEnabled != settings.musicEnabled ||
+            next.notificationsEnabled != settings.notificationsEnabled) {
+            LiveFeed.clear()
+            LiveFeed.restore?.invoke()
+        }
         // 位置 / 大小即時套用到運作中的膠囊
         if (serviceRunning) IslandService.startIfEnabled(context)
     }
@@ -120,7 +135,8 @@ private fun SettingsScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AetherNavyBg)
+            .background(Brush.verticalGradient(listOf(Color(0xFF151B31), Color(0xFF080A10), Color(0xFF08090E))))
+            .systemBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -132,16 +148,12 @@ private fun SettingsScreen() {
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
         )
-        Text(
-            "Android 動態島 · 頂部膠囊顯示音樂、通知、充電與計時器",
-            color = Color.White.copy(alpha = 0.7f),
-            fontSize = 13.sp,
-        )
+        DemoStage(settings)
 
-        SectionCard(title = "動態島狀態") {
+        SectionCard(title = "動態島") {
             Text(
                 when {
-                    serviceRunning -> "膠囊運作中 🏝️"
+                    serviceRunning -> "正在顯示"
                     !overlayGranted -> "尚未授權懸浮窗，膠囊無法顯示"
                     else -> "膠囊尚未啟動"
                 },
@@ -229,45 +241,40 @@ private fun SettingsScreen() {
             ToggleRow("充電提示", "插電 / 拔電時彈出電量百分比", settings.chargingEnabled) {
                 updateSettings { s -> s.copy(chargingEnabled = it) }
             }
-            ToggleRow("通知彈出", "收到通知時膠囊顯示標題，點一下開啟 App", settings.notificationsEnabled) {
+            ToggleRow("通知彈出", "輕觸展開，長按開啟來源 App", settings.notificationsEnabled) {
                 updateSettings { s -> s.copy(notificationsEnabled = it) }
+            }
+            ToggleRow("持續活動", "導航、通話、下載與其他常駐通知", settings.live) {
+                updateSettings { s -> s.copy(live = it) }
+            }
+            ToggleRow("待機顯示", "沒有活動時保留時鐘膠囊", settings.always) {
+                updateSettings { s -> s.copy(always = it) }
+            }
+            ToggleRow("隱藏通知內文", "僅顯示來源與進度，停用通知操作", settings.privateText) {
+                updateSettings { s -> s.copy(privateText = it) }
+            }
+            Text("通知停留時間", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(3, 6, 12, 30).forEach { sec ->
+                    FilterChip(settings.timeout == sec, { updateSettings { it.copy(timeout = sec) } },
+                        label = { Text("$sec 秒") })
+                }
             }
             ToggleRow("計時器", "倒數計時顯示在膠囊上", settings.timerEnabled) {
                 updateSettings { s -> s.copy(timerEnabled = it) }
             }
         }
 
+        AppPicker(settings) { next -> updateSettings { next } }
+
         // ---------- 外觀 ----------
         SectionCard(title = "膠囊外觀") {
-            Text("預覽", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                IslandCapsule(
-                    mode = CapsuleMode.Music(
-                        MediaState(
-                            title = "Wake Me Up",
-                            artist = "Avicii",
-                            appLabel = "Spotify",
-                            isPlaying = true,
-                            positionMs = 65_000,
-                            durationMs = 247_000,
-                        )
-                    ),
-                    expanded = false,
-                    scale = settings.scale,
-                    batteryPercent = 80,
-                    onToggleExpand = {},
-                    onNotificationClick = {},
-                    onPlayPause = {},
-                    onNext = {},
-                    onPrevious = {},
-                    onCancelTimer = {},
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("自動", "暮紫", "琥珀").forEachIndexed { i, name ->
+                    FilterChip(settings.accent == i, { updateSettings { it.copy(accent = i) } },
+                        label = { Text(name) })
+                }
             }
-            Spacer(Modifier.height(14.dp))
             Text("膠囊大小", color = Color.White, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0.85f to "小", 1.0f to "中", 1.15f to "大").forEach { (value, label) ->
@@ -376,8 +383,9 @@ private fun SettingsScreen() {
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = AetherNavyCard),
-        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC191D29)),
+        border = BorderStroke(1.dp, Color(0x1FFFFFFF)),
+        shape = RoundedCornerShape(26.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(18.dp)) {
@@ -407,7 +415,7 @@ private fun PermissionRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "$step · $title ${if (granted) "✅" else "⬜"}",
+                "$title · ${if (granted) "已允許" else "未開啟"}",
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -522,5 +530,86 @@ private fun UpdateSection() {
             color = Color.White.copy(alpha = 0.55f),
             fontSize = 11.sp,
         )
+    }
+}
+
+@Composable
+private fun DemoStage(s: IslandSettings) {
+    var sample by remember { mutableIntStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(true) }
+    var track by remember { mutableIntStateOf(0) }
+    var position by remember { androidx.compose.runtime.mutableLongStateOf(53000L) }
+    val tracks = listOf("Aurora", "Tidal Light", "Night Lines")
+    val music = CapsuleMode.Music(MediaState(title = tracks[track], artist = "Aether",
+        appLabel = "預覽", isPlaying = playing, positionMs = position, durationMs = 205000))
+    val download = CapsuleMode.Transient(TransientEvent.Notification(
+        key = "preview", pkg = "", ongoing = true, percent = 64, indefinite = false,
+        clock = null, countdown = false, actions = emptyList(), appLabel = "下載管理員",
+        title = "離線地圖", text = "正在下載地圖資料", icon = null, contentIntent = null, expiresAtMillis = 0))
+    val mode = when (sample) {
+        0 -> music
+        1 -> download
+        else -> CapsuleMode.Transient(TransientEvent.Charging(82, true, 0))
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+        .background(Brush.linearGradient(listOf(Color(0xFF29495B), Color(0xFF526CA4), Color(0xFF806C9E))))
+        .padding(vertical = 16.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("互動預覽", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(if (expanded) "輕觸收合" else "輕觸展開", color = Color(0xDBFFFFFF), fontSize = 12.sp)
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            IslandCapsule(mode, expanded, s.scale, 82, { expanded = !expanded }, { expanded = !expanded },
+                { playing = !playing }, { track = (track + 1) % 3; position = 0 },
+                { track = (track + 2) % 3; position = 0 }, {}, accentIndex = s.accent,
+                secondary = if (sample == 0) download else music, onSwitch = { sample = if (sample == 0) 1 else 0 },
+                onSeek = { position = it })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("音樂", "下載", "充電").forEachIndexed { i, title ->
+                Pill(title, sample == i) { sample = i }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppPicker(s: IslandSettings, update: (IslandSettings) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    SectionCard("應用程式") {
+        Text("預設允許所有 App 的通知 · 已排除 ${s.blocked.size} 個", color = Color.LightGray, fontSize = 13.sp)
+        OutlinedButton(onClick = { open = !open }) { Text(if (open) "收合清單" else "管理通知與常用捷徑") }
+        if (open) {
+            var apps by remember { mutableStateOf<List<Pair<String,String>>>(emptyList()) }
+            LaunchedEffect(Unit) {
+                apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val pm = context.packageManager
+                    pm.getInstalledApplications(0).filter { it.packageName != context.packageName }
+                        .map { it.packageName to it.loadLabel(pm).toString() }.sortedBy { it.second }
+                }
+            }
+            androidx.compose.material3.OutlinedTextField(query, { query = it }, label = { Text("搜尋 App 或套件") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            val matches = apps.filter { it.first.contains(query, true) || it.second.contains(query, true) }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.height(320.dp)) {
+                items(matches.size, key = { matches[it].first }) { index ->
+                    val (pkg, label) = matches[index]
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (remember(pkg) { context.packageManager.getLaunchIntentForPackage(pkg) != null }) {
+                            androidx.compose.material3.TextButton(onClick = {
+                                update(s.copy(favorites = if (pkg in s.favorites) s.favorites - pkg else s.favorites + pkg))
+                            }) { Text(if (pkg in s.favorites) "★ 捷徑" else "☆ 捷徑") }
+                        }
+                        Switch(pkg !in s.blocked, { allow ->
+                            update(s.copy(blocked = if (allow) s.blocked - pkg else s.blocked + pkg))
+                        })
+                    }
+                }
+            }
+        }
     }
 }

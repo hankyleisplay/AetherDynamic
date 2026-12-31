@@ -14,6 +14,13 @@ data class IslandSettings(
     val musicEnabled: Boolean = true,
     val chargingEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val live: Boolean = true,
+    val always: Boolean = true,
+    val privateText: Boolean = false,
+    val timeout: Int = 6,
+    val blocked: Set<String> = emptySet(),
+    val favorites: Set<String> = emptySet(),
+    val accent: Int = 0,
     val timerEnabled: Boolean = true,
     /** 膠囊大小倍率 0.85 / 1.0 / 1.15 */
     val scale: Float = 1.0f,
@@ -33,6 +40,13 @@ object Prefs {
             musicEnabled = p.getBoolean("music", true),
             chargingEnabled = p.getBoolean("charging", true),
             notificationsEnabled = p.getBoolean("notifications", true),
+            live = p.getBoolean("live", true),
+            always = p.getBoolean("always", true),
+            privateText = p.getBoolean("private", false),
+            timeout = p.getInt("timeout", 6),
+            accent = p.getInt("accent", 0),
+            blocked = p.getStringSet("blocked", null)?.toSet().orEmpty(),
+            favorites = p.getStringSet("favorites", null)?.toSet().orEmpty(),
             timerEnabled = p.getBoolean("timer", true),
             scale = p.getFloat("scale", 1.0f),
             topOffsetDp = p.getInt("topOffsetDp", 12),
@@ -46,6 +60,13 @@ object Prefs {
             .putBoolean("music", s.musicEnabled)
             .putBoolean("charging", s.chargingEnabled)
             .putBoolean("notifications", s.notificationsEnabled)
+            .putBoolean("live", s.live)
+            .putBoolean("always", s.always)
+            .putBoolean("private", s.privateText)
+            .putInt("timeout", s.timeout)
+            .putInt("accent", s.accent)
+            .putStringSet("blocked", s.blocked)
+            .putStringSet("favorites", s.favorites)
             .putBoolean("timer", s.timerEnabled)
             .putFloat("scale", s.scale)
             .putInt("topOffsetDp", s.topOffsetDp)
@@ -72,6 +93,14 @@ sealed interface TransientEvent {
     val expiresAtMillis: Long
 
     data class Notification(
+        val key: String,
+        val pkg: String,
+        val ongoing: Boolean,
+        val percent: Int?,
+        val indefinite: Boolean,
+        val clock: Long?,
+        val countdown: Boolean,
+        val actions: List<android.app.Notification.Action>,
         val appLabel: String,
         val title: String,
         val text: String,

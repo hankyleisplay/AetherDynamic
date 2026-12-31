@@ -44,6 +44,10 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".island.ReplyActivity" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
         <!-- 頂部膠囊懸浮窗前景服務 -->
         <service
             android:name=".island.IslandService"

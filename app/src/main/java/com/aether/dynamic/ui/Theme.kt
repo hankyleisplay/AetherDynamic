@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 val AetherNavyBg = Color(0xFF080D18)
 val AetherNavySurface = Color(0xFF0F172A)
 val AetherNavyCard = Color(0xFF131E33)
-val AetherCyan = Color(0xFF22D3EE)
+val AetherCyan = Color(0xFF85E4DB)
 val AetherTeal = Color(0xFF2DD4BF)
 
 private val AetherColorScheme = darkColorScheme(
@@ -21,7 +21,7 @@ private val AetherColorScheme = darkColorScheme(
     onSurface = Color(0xFFE2E8F0),
     surfaceVariant = AetherNavyCard,
     onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF1E3A4C),
+    outline = Color(0xFF536079),
 )
 
 /** Aether 系列深藍 + 青色主題 */
