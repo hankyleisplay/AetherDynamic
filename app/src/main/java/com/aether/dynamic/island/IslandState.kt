@@ -113,6 +113,8 @@ data class IslandSettings(
     val multicolorVisualizer: Boolean = true,
     val rotatingArtwork: Boolean = false,
     val albumArtBlurBg: Boolean = true,
+    val fillStatusBarGap: Boolean = true,
+    val hasManualPosition: Boolean = false,
 )
 
 object Prefs {
@@ -170,6 +172,8 @@ object Prefs {
             multicolorVisualizer = p.getBoolean("multicolorVisualizer", true),
             rotatingArtwork = p.getBoolean("rotatingArtwork", false),
             albumArtBlurBg = p.getBoolean("albumArtBlurBg", true),
+            fillStatusBarGap = p.getBoolean("fillStatusBarGap", true),
+            hasManualPosition = p.getBoolean("hasManualPosition", false),
         )
     }
 
@@ -218,6 +222,8 @@ object Prefs {
             .putBoolean("multicolorVisualizer", s.multicolorVisualizer)
             .putBoolean("rotatingArtwork", s.rotatingArtwork)
             .putBoolean("albumArtBlurBg", s.albumArtBlurBg)
+            .putBoolean("fillStatusBarGap", s.fillStatusBarGap)
+            .putBoolean("hasManualPosition", s.hasManualPosition)
             .apply()
         IslandBus.updateSettings(s)
     }
@@ -380,6 +386,15 @@ object IslandBus {
     private val _manualCollapsedAutoKey = MutableStateFlow<String?>(null)
     val manualCollapsedAutoKey: StateFlow<String?> = _manualCollapsedAutoKey.asStateFlow()
 
+    private val _isScreenInteractive = MutableStateFlow(true)
+    val isScreenInteractive: StateFlow<Boolean> = _isScreenInteractive.asStateFlow()
+
+    private val _statusBarHeightDp = MutableStateFlow(0)
+    val statusBarHeightDp: StateFlow<Int> = _statusBarHeightDp.asStateFlow()
+
+    private val _cutoutBottomDp = MutableStateFlow(0)
+    val cutoutBottomDp: StateFlow<Int> = _cutoutBottomDp.asStateFlow()
+
     fun updateSettings(s: IslandSettings) {
         _settings.value = s
     }
@@ -512,6 +527,18 @@ object IslandBus {
 
     fun setLandscape(landscape: Boolean) {
         _isLandscape.value = landscape
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        _isScreenInteractive.value = interactive
+    }
+
+    fun setStatusBarHeightDp(heightDp: Int) {
+        _statusBarHeightDp.value = heightDp.coerceAtLeast(0)
+    }
+
+    fun setCutoutBottomDp(bottomDp: Int) {
+        _cutoutBottomDp.value = bottomDp.coerceAtLeast(0)
     }
 
     fun markAutoExpandedCollapsed(key: String?) {

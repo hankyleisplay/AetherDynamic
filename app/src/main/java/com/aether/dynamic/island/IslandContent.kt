@@ -168,6 +168,8 @@ fun IslandCapsule(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     horizontalOffsetPx: Float = 0f,
+    statusBarHeightDp: Int = 0,
+    cutoutBottomDp: Int = 0,
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
@@ -203,14 +205,32 @@ fun IslandCapsule(
         glowPulse = glowPulse,
     )
 
-    // 圓角隨展開狀態平滑變化
-    val cornerRadius by animateDpAsState(
+    // 圓角隨展開與填滿通知列狀態平滑變化
+    val fillTopExpanded = expanded && settings.fillStatusBarGap
+    val flushTopCollapsed = !expanded && settings.fillStatusBarGap && settings.topOffsetDp == 0
+    val topCornerRadius by animateDpAsState(
+        targetValue = when {
+            fillTopExpanded -> 0.dp
+            flushTopCollapsed -> 8.dp
+            expanded -> 38.dp
+            else -> pillHeight / 2f
+        },
+        animationSpec = islandSpringSpec(settings.animationStyle),
+        label = "islandTopCornerRadius",
+    )
+    val bottomCornerRadius by animateDpAsState(
         targetValue = if (expanded) 38.dp else (pillHeight / 2f),
         animationSpec = islandSpringSpec(settings.animationStyle),
-        label = "islandCornerRadius",
+        label = "islandBottomCornerRadius",
     )
-    val safeCornerRadius = cornerRadius.coerceAtLeast(0.dp)
-    val shape = RoundedCornerShape(safeCornerRadius)
+    val safeTopCorner = topCornerRadius.coerceAtLeast(0.dp)
+    val safeBottomCorner = bottomCornerRadius.coerceAtLeast(0.dp)
+    val shape = RoundedCornerShape(
+        topStart = safeTopCorner,
+        topEnd = safeTopCorner,
+        bottomStart = safeBottomCorner,
+        bottomEnd = safeBottomCorner,
+    )
 
     // 活動切換彈入（key 僅綁定 primary.id，收合展開時絕不觸發縮放抖動）
     val popScale = remember { Animatable(1f) }
@@ -254,6 +274,7 @@ fun IslandCapsule(
     CenteredSplitIslandLayout(
         expanded = expanded,
         alignment = settings.alignment,
+        fillTopEdge = fillTopExpanded,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -388,7 +409,8 @@ fun IslandCapsule(
                 if (showAuraBorder) {
                     AppleAmbientAuraBorder(
                         color = accent,
-                        cornerRadius = safeCornerRadius,
+                        cornerRadius = safeBottomCorner,
+                        topCornerRadius = safeTopCorner,
                         enabled = true,
                         intensity = if (settings.themeStyle == IslandThemeStyle.DYNAMIC_GLOW) {
                             if (expanded) 0.88f else 0.80f
@@ -400,13 +422,18 @@ fun IslandCapsule(
                 }
 
                 // 內容區塊（附 Apple 柔焦過場）
+                val expandedTopPad = if (fillTopExpanded) {
+                    maxOf(cutoutBottomDp + 6, (statusBarHeightDp * 0.72f).toInt(), 18).coerceIn(18, 54).dp
+                } else {
+                    18.dp
+                }
                 AppleContentTransition(
                     contentKey = contentKey,
                     animationStyle = settings.animationStyle,
                     modifier = if (expanded) {
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                            .padding(start = 20.dp, end = 20.dp, top = expandedTopPad, bottom = 18.dp)
                     } else {
                         Modifier
                             .height(pillHeight)
@@ -506,6 +533,7 @@ private fun CenteredSplitIslandLayout(
     expanded: Boolean,
     alignment: Int,
     modifier: Modifier = Modifier,
+    fillTopEdge: Boolean = false,
     mainContent: @Composable () -> Unit,
     secondaryContent: (@Composable () -> Unit)?,
 ) {
@@ -519,7 +547,7 @@ private fun CenteredSplitIslandLayout(
         modifier = modifier,
     ) { measurables, constraints ->
         val maxW = constraints.maxWidth
-        val sideMarginPx = 8.dp.roundToPx()
+        val sideMarginPx = if (expanded && fillTopEdge) 0 else 8.dp.roundToPx()
         val usableW = (maxW - sideMarginPx * 2).coerceAtLeast(0)
 
         if (expanded) {

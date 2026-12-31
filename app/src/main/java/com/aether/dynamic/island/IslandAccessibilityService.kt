@@ -3,7 +3,10 @@ package com.aether.dynamic.island
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -15,10 +18,18 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 
 /**
  * 選配無障礙服務：僅用於取得 `TYPE_ACCESSIBILITY_OVERLAY` 視窗層級，
  * 以支援狀態列上方與鎖定畫面之完整覆蓋（比照 dynamicSpot 機制）。
+ * 嚴格遵守 `settings.enabled` 開關，關閉時立即卸載懸浮視窗。
  * 不讀取任何螢幕文字或執行自動操作，完全本機隱私保護。
  */
 class IslandAccessibilityService :
@@ -36,6 +47,9 @@ class IslandAccessibilityService :
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateController.savedStateRegistry
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var settingsJob: Job? = null
     private var overlayController: IslandOverlayController? = null
 
     override fun onCreate() {
@@ -47,10 +61,47 @@ class IslandAccessibilityService :
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        IslandBus.updateSettings(Prefs.load(this))
-        lifecycleRegistry.currentState = Lifecycle.State.STARTED
-        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        instanceRef = WeakReference(this)
+        refreshDeviceMetrics()
+        val loaded = Prefs.load(this)
+        IslandBus.updateSettings(loaded)
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
+            lifecycleRegistry.currentState = Lifecycle.State.STARTED
+            lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        }
 
+        settingsJob?.cancel()
+        settingsJob = scope.launch {
+            IslandBus.settings.collect { s ->
+                syncOverlayInternal(s)
+            }
+        }
+        syncOverlayInternal(loaded)
+    }
+
+    private fun refreshDeviceMetrics() {
+        runCatching {
+            val profile = DeviceCutoutDetector.detect(this)
+            IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
+            IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+        }
+    }
+
+    private fun syncOverlayInternal(settings: IslandSettings = IslandBus.settings.value) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { syncOverlayInternal(IslandBus.settings.value) }
+            return
+        }
+        if (!settings.enabled) {
+            detachOverlay()
+            IslandService.onAccessibilityChanged()
+            return
+        }
+        if (overlayController != null) {
+            IslandBus.setAccessibilityActive(true)
+            overlayController?.updateLayout()
+            return
+        }
         val controller = IslandOverlayController(
             context = this,
             lifecycleOwner = this,
@@ -71,6 +122,12 @@ class IslandAccessibilityService :
         }
     }
 
+    private fun detachOverlay() {
+        IslandBus.setAccessibilityActive(false)
+        overlayController?.detach()
+        overlayController = null
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // 不讀取任何畫面內容
     }
@@ -82,13 +139,23 @@ class IslandAccessibilityService :
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         IslandBus.setLandscape(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        refreshDeviceMetrics()
         overlayController?.updateLayout()
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        detachOverlay()
+        IslandService.onAccessibilityChanged()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
-        IslandBus.setAccessibilityActive(false)
-        overlayController?.detach()
-        overlayController = null
+        if (instanceRef?.get() === this) {
+            instanceRef = null
+        }
+        settingsJob?.cancel()
+        scope.cancel()
+        detachOverlay()
         IslandService.onAccessibilityChanged()
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
@@ -98,6 +165,20 @@ class IslandAccessibilityService :
     }
 
     companion object {
+        @Volatile
+        private var instanceRef: WeakReference<IslandAccessibilityService>? = null
+
+        fun isConnected(): Boolean = instanceRef?.get() != null
+
+        fun syncOverlay() {
+            val service = instanceRef?.get()
+            if (service == null) {
+                IslandBus.setAccessibilityActive(false)
+                return
+            }
+            service.syncOverlayInternal(IslandBus.settings.value)
+        }
+
         fun isEnabled(context: Context): Boolean {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,

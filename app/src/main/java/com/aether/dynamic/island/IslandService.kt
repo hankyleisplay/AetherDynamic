@@ -20,7 +20,9 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -58,6 +60,7 @@ import java.lang.ref.WeakReference
  * - 管理 MediaWatcher 即時媒體監控與自適應節流 Ticker
  * - 若未啟用無障礙服務，負責掛載 `TYPE_APPLICATION_OVERLAY` 懸浮窗；
  *   若已啟用 `IslandAccessibilityService`，自動讓出視窗層避免重複顯示。
+ * - 嚴格遵守 `settings.enabled` 與 `ACTION_STOP`，停止時立即卸載懸浮層並移除前景通知。
  */
 class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -70,11 +73,14 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateController.savedStateRegistry
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickJob: Job? = null
+    private var settingsJob: Job? = null
 
     private var overlayController: IslandOverlayController? = null
-    private lateinit var mediaWatcher: MediaWatcher
+    private var mediaWatcher: MediaWatcher? = null
+    private var receiversRegistered = false
 
     private var lastPlugged: Boolean? = null
     private var lastBatteryPercent: Int = -1
@@ -88,11 +94,13 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
+                    IslandBus.setScreenInteractive(false)
                     IslandBus.resetTransientAndSessionState()
                     overlayController?.setVisible(false)
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
+                    IslandBus.setScreenInteractive(true)
                     refreshVisibility()
                     DynamicNotificationListener.syncActiveNotifications()
                 }
@@ -129,36 +137,115 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
-        IslandBus.updateSettings(Prefs.load(this))
+        val initialSettings = Prefs.load(this)
+        IslandBus.updateSettings(initialSettings)
         IslandBus.setLandscape(
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         )
+        refreshDeviceMetrics()
 
-        mediaWatcher = MediaWatcher(this)
+        // Android 8+ 要求 startForegroundService 後必須先呼叫 startForeground 才可 stopSelf
         startForegroundWithNotification()
-        registerSystemReceivers()
-        mediaWatcher.start()
-
-        lifecycleRegistry.currentState = Lifecycle.State.STARTED
-        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        IslandBus.setServiceRunning(true)
-
-        syncOverlayOwnership()
-        refreshVisibility()
-        runCatching { DynamicNotificationListener.syncActiveNotifications() }
-        startTicker()
+        if (!initialSettings.enabled) {
+            IslandAccessibilityService.syncOverlay()
+            stopNow()
+            return
+        }
+        ensureActiveRuntime()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        IslandBus.updateSettings(Prefs.load(this))
-        syncOverlayOwnership()
+        if (intent?.action == ACTION_STOP) {
+            Prefs.save(this, IslandBus.settings.value.copy(enabled = false))
+            IslandBus.clearSensitiveOnStop()
+            IslandAccessibilityService.syncOverlay()
+            stopNow()
+            return START_NOT_STICKY
+        }
+
+        val latest = Prefs.load(this)
+        IslandBus.updateSettings(latest)
+        if (!latest.enabled) {
+            IslandBus.clearSensitiveOnStop()
+            IslandAccessibilityService.syncOverlay()
+            stopNow()
+            return START_NOT_STICKY
+        }
+
+        ensureActiveRuntime()
         overlayController?.updateLayout()
         return START_STICKY
+    }
+
+    private fun ensureActiveRuntime() {
+        if (mediaWatcher == null) {
+            mediaWatcher = MediaWatcher(this)
+        }
+        startForegroundWithNotification()
+        if (!receiversRegistered) {
+            registerSystemReceivers()
+            receiversRegistered = true
+        }
+        mediaWatcher?.start()
+
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
+            if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                lifecycleRegistry.currentState = Lifecycle.State.STARTED
+            }
+            if (!lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+            }
+        }
+        IslandBus.setServiceRunning(true)
+
+        IslandAccessibilityService.syncOverlay()
+        syncOverlayOwnership()
+        refreshVisibility()
+        runCatching { DynamicNotificationListener.syncActiveNotifications() }
+        observeSettings()
+        startTicker()
+    }
+
+    private fun observeSettings() {
+        settingsJob?.cancel()
+        settingsJob = scope.launch {
+            IslandBus.settings.collect { s ->
+                if (!s.enabled) {
+                    stopNow()
+                }
+            }
+        }
+    }
+
+    private fun stopNow() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { stopNow() }
+            return
+        }
+        tickJob?.cancel()
+        tickJob = null
+        settingsJob?.cancel()
+        settingsJob = null
+        overlayController?.detach()
+        overlayController = null
+        IslandBus.setServiceRunning(false)
+        IslandBus.clearSensitiveOnStop()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
+    }
+
+    private fun refreshDeviceMetrics() {
+        runCatching {
+            val profile = DeviceCutoutDetector.detect(this)
+            IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
+            IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         IslandBus.setLandscape(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        refreshDeviceMetrics()
         overlayController?.updateLayout()
     }
 
@@ -167,20 +254,27 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             serviceInstanceRef = null
         }
         IslandBus.setServiceRunning(false)
-        if (!IslandBus.accessibilityActive.value) {
+        if (!IslandBus.settings.value.enabled || !IslandBus.accessibilityActive.value) {
             IslandBus.clearSensitiveOnStop()
         } else {
             IslandBus.resetTransientAndSessionState()
         }
         tickJob?.cancel()
+        tickJob = null
+        settingsJob?.cancel()
+        settingsJob = null
         scope.cancel()
-        mediaWatcher.stop()
-        runCatching { unregisterReceiver(screenReceiver) }
-        runCatching { unregisterReceiver(batteryReceiver) }
-        runCatching { unregisterReceiver(ringerReceiver) }
-        runCatching { unregisterReceiver(bluetoothReceiver) }
+        mediaWatcher?.stop()
+        if (receiversRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            runCatching { unregisterReceiver(batteryReceiver) }
+            runCatching { unregisterReceiver(ringerReceiver) }
+            runCatching { unregisterReceiver(bluetoothReceiver) }
+            receiversRegistered = false
+        }
         overlayController?.detach()
         overlayController = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
             lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         }
@@ -189,6 +283,11 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     }
 
     private fun syncOverlayOwnership() {
+        if (!IslandBus.settings.value.enabled) {
+            overlayController?.detach()
+            overlayController = null
+            return
+        }
         if (IslandBus.accessibilityActive.value) {
             overlayController?.detach()
             overlayController = null
@@ -217,10 +316,11 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
         isScreenInteractive = interactive
+        IslandBus.setScreenInteractive(interactive)
         IslandBus.setKeyguardLocked(locked)
 
         val settings = IslandBus.settings.value
-        val showOverlay = interactive && (!locked || settings.showOnLockscreen)
+        val showOverlay = settings.enabled && interactive && (!locked || settings.showOnLockscreen)
         if (!interactive || (locked && !settings.showOnLockscreen)) {
             IslandBus.resetTransientAndSessionState()
         }
@@ -232,7 +332,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private fun startForegroundWithNotification() {
         val channelId = "aether_dynamic_island"
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
+        manager?.createNotificationChannel(
             NotificationChannel(
                 channelId,
                 "動態島膠囊",
@@ -249,11 +349,18 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, IslandService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Aether Dynamic 運作中")
             .setContentText("點擊開啟動態島控制台")
             .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止動態島", stopIntent)
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -341,7 +448,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         if (percent >= 0) lastBatteryPercent = percent
 
         val settings = IslandBus.settings.value
-        val allowPost = settings.chargingEnabled && percent >= 0 &&
+        val allowPost = settings.enabled && settings.chargingEnabled && percent >= 0 &&
             (settings.showOnLockscreen || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false)
 
         if (!allowPost) return
@@ -392,7 +499,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         lastRingerMode = mode
         // 略過註冊後第一次 sticky 廣播
         if (prev == null || prev == mode) return
-        if (!IslandBus.settings.value.ringerEventsEnabled) return
+        if (!IslandBus.settings.value.enabled || !IslandBus.settings.value.ringerEventsEnabled) return
 
         val ringerType = when (mode) {
             AudioManager.RINGER_MODE_SILENT -> RingerModeType.SILENT
@@ -409,7 +516,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     }
 
     private fun handleBluetoothEvent(intent: Intent) {
-        if (!IslandBus.settings.value.bluetoothEventsEnabled) return
+        if (!IslandBus.settings.value.enabled || !IslandBus.settings.value.bluetoothEventsEnabled) return
         val hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
@@ -442,13 +549,21 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     // ---------- 自適應節流 Ticker ----------
 
     private fun startTicker() {
+        tickJob?.cancel()
         tickJob = scope.launch {
             while (isActive) {
                 val now = System.currentTimeMillis()
                 _sharedNowMillis.value = now
 
-                if (!Settings.canDrawOverlays(this@IslandService) && !IslandBus.accessibilityActive.value) {
-                    stopSelf()
+                if (!IslandBus.settings.value.enabled) {
+                    stopNow()
+                    break
+                }
+                if (!Settings.canDrawOverlays(this@IslandService) &&
+                    !IslandBus.accessibilityActive.value &&
+                    !IslandAccessibilityService.isEnabled(this@IslandService)
+                ) {
+                    stopNow()
                     break
                 }
 
@@ -457,7 +572,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     val settings = IslandBus.settings.value
 
                     if (settings.musicEnabled) {
-                        mediaWatcher.poll()
+                        mediaWatcher?.poll()
                     } else if (IslandBus.media.value != null) {
                         IslandBus.setMedia(null)
                     }
@@ -531,6 +646,8 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     }
 
     companion object {
+        const val ACTION_STOP = "com.aether.dynamic.action.STOP"
+
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_BT_BATTERY_CHANGED =
             "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
@@ -549,7 +666,12 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         fun activeMediaWatcher(): MediaWatcher? = serviceInstanceRef?.get()?.mediaWatcher
 
         fun onAccessibilityChanged() {
-            serviceInstanceRef?.get()?.syncOverlayOwnership()
+            val service = serviceInstanceRef?.get() ?: return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                service.syncOverlayOwnership()
+            } else {
+                service.mainHandler.post { service.syncOverlayOwnership() }
+            }
         }
 
         fun toggleFlashlight(context: Context) {
@@ -576,6 +698,8 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         }
 
         fun stop(context: Context) {
+            serviceInstanceRef?.get()?.stopNow()
+            IslandBus.setServiceRunning(false)
             runCatching {
                 context.stopService(Intent(context, IslandService::class.java))
             }

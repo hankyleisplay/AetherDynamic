@@ -31,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -199,6 +201,7 @@ fun AppleAmbientAuraBorder(
     cornerRadius: Dp,
     enabled: Boolean,
     intensity: Float = 0.7f,
+    topCornerRadius: Dp = cornerRadius,
     modifier: Modifier = Modifier,
 ) {
     if (!enabled) return
@@ -219,8 +222,14 @@ fun AppleAmbientAuraBorder(
         val c4 = lerpColor(shiftHue(color, 72f), Color.White, 0.25f)
         listOf(c1, c2, color, c3, c4, c1)
     }
-    val safeRadius = cornerRadius.coerceAtLeast(0.dp)
-    val shape = RoundedCornerShape(safeRadius)
+    val safeBottom = cornerRadius.coerceAtLeast(0.dp)
+    val safeTop = topCornerRadius.coerceAtLeast(0.dp)
+    val shape = RoundedCornerShape(
+        topStart = safeTop,
+        topEnd = safeTop,
+        bottomStart = safeBottom,
+        bottomEnd = safeBottom,
+    )
     Canvas(
         modifier = modifier
             .clip(shape)
@@ -234,28 +243,55 @@ fun AppleAmbientAuraBorder(
         val rad = Math.toRadians(angle.toDouble())
         val dx = (cos(rad) * 14f).toFloat()
         val dy = (sin(rad) * 14f).toFloat()
-        val cr = androidx.compose.ui.geometry.CornerRadius(safeRadius.toPx(), safeRadius.toPx())
+        val topCr = CornerRadius(safeTop.toPx(), safeTop.toPx())
+        val bottomCr = CornerRadius(safeBottom.toPx(), safeBottom.toPx())
         val sweepBrush = Brush.sweepGradient(
             colors = paletteColors,
             center = Offset(cx + dx, cy + dy),
         )
+        val outerPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    topLeftCornerRadius = topCr,
+                    topRightCornerRadius = topCr,
+                    bottomRightCornerRadius = bottomCr,
+                    bottomLeftCornerRadius = bottomCr,
+                )
+            )
+        }
         // 外層柔暈
-        drawRoundRect(
+        drawPath(
+            path = outerPath,
             brush = sweepBrush,
             alpha = (0.20f * intensity).coerceIn(0f, 1f),
             style = Stroke(width = 3.2.dp.toPx()),
-            cornerRadius = cr,
         )
         // 內層俐落細虹彩光邊
         val hairlinePx = 1.25.dp.toPx()
         val half = hairlinePx / 2f
-        drawRoundRect(
+        val innerPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = half,
+                    top = half,
+                    right = (size.width - half).coerceAtLeast(half),
+                    bottom = (size.height - half).coerceAtLeast(half),
+                    topLeftCornerRadius = topCr,
+                    topRightCornerRadius = topCr,
+                    bottomRightCornerRadius = bottomCr,
+                    bottomLeftCornerRadius = bottomCr,
+                )
+            )
+        }
+        drawPath(
+            path = innerPath,
             brush = sweepBrush,
             alpha = (0.85f * intensity).coerceIn(0f, 1f),
-            topLeft = Offset(half, half),
-            size = Size((size.width - hairlinePx).coerceAtLeast(0f), (size.height - hairlinePx).coerceAtLeast(0f)),
             style = Stroke(width = hairlinePx),
-            cornerRadius = cr,
         )
     }
 }

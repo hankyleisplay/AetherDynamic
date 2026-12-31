@@ -120,6 +120,17 @@ object IslandResolver {
         manualCollapsedAutoKey: String?,
         nowMillis: Long,
     ): IslandDisplayState {
+        if (!settings.enabled) {
+            return IslandDisplayState(
+                visible = false,
+                primary = IslandItem.IdleItem,
+                secondary = null,
+                allItems = emptyList(),
+                selectedIndex = 0,
+                autoExpanded = false,
+                unreadCount = 0,
+            )
+        }
         val candidates = mutableListOf<Pair<Int, IslandItem>>()
 
         // 1) 系統短暫事件

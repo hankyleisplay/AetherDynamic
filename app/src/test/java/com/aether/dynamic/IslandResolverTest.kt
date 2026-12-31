@@ -19,10 +19,47 @@ import org.junit.Test
 class IslandResolverTest {
 
     @Test
+    fun disabledSettingsAlwaysHidesIslandEvenWithActivitiesAndAlwaysShowPill() {
+        val now = 10_000L
+        val media = MediaState(packageName = "com.spotify.music", title = "Song", isPlaying = true)
+        val charging = SystemEvent.Charging(percent = 80, plugged = true, expiresAtMillis = now + 4_000L)
+        val timer = TimerState(endAtMillis = now + 60_000L, totalMs = 120_000L)
+        val notif = NotificationActivity(
+            key = "n1",
+            packageName = "com.msg",
+            appLabel = "LINE",
+            kind = ActivityKind.NOTIFICATION,
+            title = "嗨",
+            text = "測試訊息",
+            postedAtMillis = now,
+            expiresAtMillis = Long.MAX_VALUE,
+            autoExpandUntilMillis = now + 4_000L,
+        )
+        val state = IslandResolver.resolve(
+            settings = IslandSettings(
+                enabled = false,
+                persistenceMode = PersistenceMode.ALWAYS_SHOW_PILL,
+                autoExpandNotifications = true,
+            ),
+            systemEvent = charging,
+            media = media,
+            builtinTimer = timer,
+            notifications = listOf(notif),
+            selectedActivityId = null,
+            manualCollapsedAutoKey = null,
+            nowMillis = now,
+        )
+        assertFalse(state.visible)
+        assertTrue(state.allItems.isEmpty())
+        assertNull(state.secondary)
+        assertFalse(state.autoExpanded)
+    }
+
+    @Test
     fun alwaysShowPillVisibleWhenIdleAndHiddenWhenAutoHide() {
         val now = 10_000L
         val persistent = IslandResolver.resolve(
-            settings = IslandSettings(persistenceMode = PersistenceMode.ALWAYS_SHOW_PILL),
+            settings = IslandSettings(enabled = true, persistenceMode = PersistenceMode.ALWAYS_SHOW_PILL),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),
@@ -35,7 +72,7 @@ class IslandResolverTest {
         assertTrue(persistent.primary is IslandItem.IdleItem)
 
         val autoHide = IslandResolver.resolve(
-            settings = IslandSettings(persistenceMode = PersistenceMode.AUTO_HIDE_IDLE),
+            settings = IslandSettings(enabled = true, persistenceMode = PersistenceMode.AUTO_HIDE_IDLE),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),
@@ -63,7 +100,7 @@ class IslandResolverTest {
             postedAtMillis = now,
         )
         val state = IslandResolver.resolve(
-            settings = IslandSettings(twoPopupsEnabled = true),
+            settings = IslandSettings(enabled = true, twoPopupsEnabled = true),
             systemEvent = null,
             media = media,
             builtinTimer = timer,
@@ -78,7 +115,7 @@ class IslandResolverTest {
 
         // 關閉 twoPopups 時不應出現右側圓球
         val single = IslandResolver.resolve(
-            settings = IslandSettings(twoPopupsEnabled = false),
+            settings = IslandSettings(enabled = true, twoPopupsEnabled = false),
             systemEvent = null,
             media = media,
             builtinTimer = timer,
@@ -105,7 +142,7 @@ class IslandResolverTest {
             autoExpandUntilMillis = now + 4_000L,
         )
         val autoExpanded = IslandResolver.resolve(
-            settings = IslandSettings(autoExpandNotifications = true),
+            settings = IslandSettings(enabled = true, autoExpandNotifications = true),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),
@@ -117,7 +154,7 @@ class IslandResolverTest {
         assertTrue(autoExpanded.autoExpanded)
 
         val manuallyCollapsed = IslandResolver.resolve(
-            settings = IslandSettings(autoExpandNotifications = true),
+            settings = IslandSettings(enabled = true, autoExpandNotifications = true),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),
@@ -129,7 +166,7 @@ class IslandResolverTest {
         assertFalse(manuallyCollapsed.autoExpanded)
 
         val afterWindow = IslandResolver.resolve(
-            settings = IslandSettings(autoExpandNotifications = true),
+            settings = IslandSettings(enabled = true, autoExpandNotifications = true),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),
@@ -148,7 +185,7 @@ class IslandResolverTest {
         val media = MediaState(packageName = "com.spotify.music", title = "Song", isPlaying = true)
         val charging = SystemEvent.Charging(percent = 80, plugged = true, expiresAtMillis = now + 4_000L)
         val state = IslandResolver.resolve(
-            settings = IslandSettings(),
+            settings = IslandSettings(enabled = true),
             systemEvent = charging,
             media = media,
             builtinTimer = TimerState(),
@@ -161,7 +198,7 @@ class IslandResolverTest {
         assertNotNull(state.secondary)
 
         val swiped = IslandResolver.resolve(
-            settings = IslandSettings(),
+            settings = IslandSettings(enabled = true),
             systemEvent = charging,
             media = media,
             builtinTimer = TimerState(),
@@ -188,7 +225,7 @@ class IslandResolverTest {
             expiresAtMillis = 5_000L,
         )
         val state = IslandResolver.resolve(
-            settings = IslandSettings(persistenceMode = PersistenceMode.AUTO_HIDE_IDLE),
+            settings = IslandSettings(enabled = true, persistenceMode = PersistenceMode.AUTO_HIDE_IDLE),
             systemEvent = null,
             media = null,
             builtinTimer = TimerState(),

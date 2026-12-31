@@ -223,6 +223,46 @@ jobs:
           adb shell dumpsys activity services com.aether.dynamic > smoke-artifacts/emulator-services.txt || true
           grep -q "IslandService" smoke-artifacts/emulator-services.txt || { echo "IslandService not running after tap" >&2; cat smoke-artifacts/emulator-services.txt >&2; exit 1; }
           echo "SUCCESS: tap-to-start OK (IslandService running, no FATAL EXCEPTION)"
+
+          # Tap-to-stop smoke test: verify UI shows 運作中, tap 停止, verify IslandService stops and UI returns to 待命
+          adb shell uiautomator dump /sdcard/window_dump_after_start.xml
+          adb pull /sdcard/window_dump_after_start.xml smoke-artifacts/emulator-window-dump-after-start.xml
+          grep -q "運作中" smoke-artifacts/emulator-window-dump-after-start.xml || { echo "Status 運作中 not found after start" >&2; exit 1; }
+          STOP_COORDS="$(python3 - <<'PY'
+          import re, xml.etree.ElementTree as ET
+          tree = ET.parse("smoke-artifacts/emulator-window-dump-after-start.xml")
+          for node in tree.iter("node"):
+              if node.attrib.get("text") == "停止":
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+                  if m:
+                      x1, y1, x2, y2 = map(int, m.groups())
+                      print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+                      break
+          PY
+          )"
+          [ -n "$STOP_COORDS" ] || { echo "Could not find 停止 bounds" >&2; exit 1; }
+          echo "Tapping 停止 at: $STOP_COORDS"
+          adb logcat -c
+          adb shell input tap $STOP_COORDS
+          sleep 4
+          adb logcat -d > smoke-artifacts/emulator-stop-logcat.txt || true
+          if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-stop-logcat.txt; then
+            echo "FATAL EXCEPTION detected after tapping 停止:" >&2
+            grep -A 25 "FATAL EXCEPTION" smoke-artifacts/emulator-stop-logcat.txt >&2 || true
+            exit 1
+          fi
+          APP_PID_STOP="$(adb shell pidof com.aether.dynamic | tr -d '\r' || true)"
+          [ -n "$APP_PID_STOP" ] || { echo "App crashed after tapping 停止" >&2; exit 1; }
+          adb shell dumpsys activity services com.aether.dynamic > smoke-artifacts/emulator-services-after-stop.txt || true
+          if grep -q "IslandService" smoke-artifacts/emulator-services-after-stop.txt; then
+            echo "IslandService still running after tapping 停止:" >&2
+            cat smoke-artifacts/emulator-services-after-stop.txt >&2
+            exit 1
+          fi
+          adb shell uiautomator dump /sdcard/window_dump_after_stop.xml
+          adb pull /sdcard/window_dump_after_stop.xml smoke-artifacts/emulator-window-dump-after-stop.xml
+          grep -q "待命" smoke-artifacts/emulator-window-dump-after-stop.xml || { echo "Status 待命 not found after stop" >&2; exit 1; }
+          echo "SUCCESS: tap-to-stop OK (IslandService stopped, UI returned to 待命, no FATAL EXCEPTION)"
       - name: Upload smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4

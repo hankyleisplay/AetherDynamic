@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +82,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aether.dynamic.island.ActivityKind
 import com.aether.dynamic.island.AnimationStyle
+import com.aether.dynamic.island.DeviceCutoutDetector
+import com.aether.dynamic.island.DeviceCutoutProfile
 import com.aether.dynamic.island.IdleStyle
 import com.aether.dynamic.island.IslandAccessibilityService
 import com.aether.dynamic.island.IslandBus
@@ -156,6 +159,7 @@ private enum class DemoScene(val label: String) {
 @Composable
 private fun ControlCenterApp() {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val settings by IslandBus.settings.collectAsState()
     val serviceRunning by IslandBus.serviceRunning.collectAsState()
     val accessibilityActive by IslandBus.accessibilityActive.collectAsState()
@@ -165,12 +169,34 @@ private fun ControlCenterApp() {
     var currentTab by remember { mutableStateOf(ControlTab.HOME) }
     var resumeTick by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(Unit) {
+        hostView.post {
+            runCatching {
+                val profile = DeviceCutoutDetector.detect(context, hostView)
+                IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
+                IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+                val current = IslandBus.settings.value
+                if (!current.hasManualPosition) {
+                    val aligned = current.copy(
+                        topOffsetDp = profile.recommendedTopOffsetDp,
+                        horizontalOffsetDp = profile.recommendedHorizontalOffsetDp,
+                        alignment = profile.recommendedAlignment,
+                        pillHeightDp = profile.recommendedPillHeightDp,
+                    )
+                    if (aligned != current) {
+                        Prefs.save(context, aligned)
+                    }
+                }
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 resumeTick++
-                if (serviceRunning) {
+                if (IslandBus.settings.value.enabled && IslandBus.serviceRunning.value) {
                     DynamicNotificationListener.syncActiveNotifications()
                 }
             }
@@ -198,10 +224,17 @@ private fun ControlCenterApp() {
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {
-        Prefs.save(context, transform(settings))
-        if (serviceRunning || accessibilityActive) {
-            IslandService.startIfEnabled(context)
-            DynamicNotificationListener.syncActiveNotifications()
+        val next = transform(IslandBus.settings.value)
+        Prefs.save(context, next)
+        IslandAccessibilityService.syncOverlay()
+        if (next.enabled) {
+            if (IslandBus.serviceRunning.value || IslandBus.accessibilityActive.value) {
+                IslandService.startIfEnabled(context)
+                DynamicNotificationListener.syncActiveNotifications()
+            }
+        } else {
+            IslandBus.clearSensitiveOnStop()
+            IslandService.stop(context)
         }
     }
 
@@ -257,11 +290,17 @@ private fun ControlCenterApp() {
                     isCharging = isCharging,
                     onUpdateSettings = ::updateSettings,
                     onStart = {
-                        updateSettings { it.copy(enabled = true) }
+                        val next = IslandBus.settings.value.copy(enabled = true)
+                        Prefs.save(context, next)
+                        IslandAccessibilityService.syncOverlay()
                         IslandService.startIfEnabled(context)
+                        DynamicNotificationListener.syncActiveNotifications()
                     },
                     onStop = {
-                        updateSettings { it.copy(enabled = false) }
+                        val next = IslandBus.settings.value.copy(enabled = false)
+                        Prefs.save(context, next)
+                        IslandBus.clearSensitiveOnStop()
+                        IslandAccessibilityService.syncOverlay()
                         IslandService.stop(context)
                     },
                 )
@@ -310,7 +349,8 @@ private fun HomeTab(
 ) {
     val context = LocalContext.current
     val timer by IslandBus.timer.collectAsState()
-    val running = serviceRunning || accessibilityActive
+    val running = settings.enabled && (serviceRunning || accessibilityActive)
+    val stopEnabled = running || serviceRunning || accessibilityActive || settings.enabled
     val canStart = overlayGranted || accessibilityGranted
 
     Column(
@@ -390,12 +430,12 @@ private fun HomeTab(
                 }
                 OutlinedButton(
                     onClick = onStop,
-                    enabled = running || settings.enabled,
+                    enabled = stopEnabled,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, OledCardBorder),
+                    border = BorderStroke(1.dp, if (stopEnabled) AppleRed.copy(alpha = 0.55f) else OledCardBorder),
                     modifier = Modifier.weight(0.7f),
                 ) {
-                    Text("停止", color = Color.White)
+                    Text("停止", color = if (stopEnabled) Color.White else Color.White.copy(alpha = 0.38f))
                 }
             }
         }
@@ -949,6 +989,15 @@ private fun AppearanceTab(
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
+    var detectedProfile by remember { mutableStateOf<DeviceCutoutProfile?>(null) }
+    LaunchedEffect(Unit) {
+        hostView.post {
+            runCatching {
+                detectedProfile = DeviceCutoutDetector.detect(context, hostView)
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1059,26 +1108,76 @@ private fun AppearanceTab(
         }
 
         // 尺寸與挖孔對齊
-        GlassCard(title = "位置與尺寸（精準對齊挖孔相機）") {
+        GlassCard(title = "位置與尺寸（型號偵測與挖孔對齊）") {
+            ToggleRow(
+                title = "偵測通知列並填滿上方空缺",
+                description = "自動偵測通知列高度，讓動態島進入狀態列並於展開時填滿螢幕頂部空缺",
+                checked = settings.fillStatusBarGap,
+            ) { onUpdateSettings { s -> s.copy(fillStatusBarGap = it) } }
+            Spacer(Modifier.height(8.dp))
+            detectedProfile?.let { p ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    val modelSuffix = p.matchedModelProfile?.let { "（$it）" }.orEmpty()
+                    Text(
+                        text = "裝置型號：${p.displayName} · ${p.formFactor.label}$modelSuffix",
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val sourceLabel = if (p.usedHardwareCutout) {
+                        if (p.cutoutWidthDp > 0 && p.cutoutHeightDp > 0) {
+                            "硬體挖孔 ${p.cutoutWidthDp}×${p.cutoutHeightDp} dp"
+                        } else {
+                            "硬體挖孔座標"
+                        }
+                    } else {
+                        "機型資料庫估算"
+                    }
+                    Text(
+                        text = "偵測結果：通知列 ${p.statusBarHeightDp} dp · ${p.cutoutPosition.label}（$sourceLabel）",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             OutlinedButton(
                 onClick = {
-                    val detected = IslandOverlayController.detectCutoutTopOffsetDp(context)
-                    onUpdateSettings { s -> s.copy(topOffsetDp = detected, horizontalOffsetDp = 0, alignment = 1) }
+                    val profile = DeviceCutoutDetector.detect(context, hostView)
+                    detectedProfile = profile
+                    IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
+                    IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+                    onUpdateSettings { s ->
+                        s.copy(
+                            topOffsetDp = profile.recommendedTopOffsetDp,
+                            horizontalOffsetDp = profile.recommendedHorizontalOffsetDp,
+                            alignment = profile.recommendedAlignment,
+                            pillHeightDp = profile.recommendedPillHeightDp,
+                            hasManualPosition = false,
+                        )
+                    }
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("自動偵測並對齊挖孔相機")
+                Text("自動偵測機型與挖孔並對齊")
             }
             Spacer(Modifier.height(10.dp))
             LabeledSlider("垂直位置（距頂端）", "${settings.topOffsetDp} dp", settings.topOffsetDp.toFloat(), 0f..96f) {
-                onUpdateSettings { s -> s.copy(topOffsetDp = it.toInt()) }
+                onUpdateSettings { s -> s.copy(topOffsetDp = it.toInt(), hasManualPosition = true) }
             }
             LabeledSlider("水平微調", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -120f..120f) {
-                onUpdateSettings { s -> s.copy(horizontalOffsetDp = it.toInt()) }
+                onUpdateSettings { s -> s.copy(horizontalOffsetDp = it.toInt(), hasManualPosition = true) }
             }
             LabeledSlider("膠囊基準高度", "${settings.pillHeightDp} dp", settings.pillHeightDp.toFloat(), 28f..48f) {
-                onUpdateSettings { s -> s.copy(pillHeightDp = it.toInt()) }
+                onUpdateSettings { s -> s.copy(pillHeightDp = it.toInt(), hasManualPosition = true) }
             }
             LabeledSlider("整體縮放", "${(settings.scale * 100).toInt()}%", settings.scale, 0.85f..1.25f) {
                 onUpdateSettings { s -> s.copy(scale = it) }
@@ -1089,7 +1188,7 @@ private fun AppearanceTab(
                 listOf(0 to "靠左", 1 to "置中", 2 to "靠右").forEach { (value, label) ->
                     FilterChip(
                         selected = settings.alignment == value,
-                        onClick = { onUpdateSettings { s -> s.copy(alignment = value) } },
+                        onClick = { onUpdateSettings { s -> s.copy(alignment = value, hasManualPosition = true) } },
                         label = { Text(label) },
                     )
                 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.3
+
+- 徹底修復「停止不了動態島」：`IslandAccessibilityService` 嚴格連動 `settings.enabled` 立即卸載無障礙懸浮層、`IslandResolver` / `IslandOverlayController` 雙重停用保護與隱藏時 `FLAG_NOT_TOUCHABLE`、展開透明區域點擊自動收合、`IslandService` `ACTION_STOP` 通知快捷按鈕與 `START_NOT_STICKY` 防重啟。
+- 新增「偵測通知列並填滿上方空缺」（預設開啟）：透過 `fitInsetsTypes = 0` 與 `y = 0`（API 29 搭配 `FLAG_LAYOUT_NO_LIMITS`）讓懸浮層進入狀態列並於展開時無縫填滿螢幕頂端空缺。
+- 新增機型辨識 + 硬體挖孔融合偵測器 `DeviceCutoutDetector`：支援 Samsung / Google Pixel / Xiaomi / Redmi / POCO / OnePlus / OPPO / Realme / vivo / ASUS / Sony / Nothing / Honor / Huawei / Lenovo / Motorola 手機、摺疊機與平板挖孔資料庫，搭配 `DisplayCutout.cutoutPath` 精確對齊。
+- 擴充單元測試至 27 項，並升級 Android 15 CI 模擬器煙霧測試涵蓋啟動與停止完整流程。
+
 ## v0.2.2
 
 - 消除收合展開後的向左抖動：懸浮視窗固定 `MATCH_PARENT` 寬度並以 `CenteredSplitIslandLayout` 鎖定主膠囊中心，`popScale` 改僅綁定 `primary.id`，收合延遲改為 `560ms` 並略過重複 `updateViewLayout`。
