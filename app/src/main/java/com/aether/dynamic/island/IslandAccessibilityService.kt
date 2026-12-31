@@ -40,6 +40,7 @@ class IslandAccessibilityService :
 
     override fun onCreate() {
         super.onCreate()
+        savedStateController.performAttach()
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
@@ -89,7 +90,9 @@ class IslandAccessibilityService :
         overlayController?.detach()
         overlayController = null
         IslandService.onAccessibilityChanged()
-        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        }
         viewModelStore.clear()
         super.onDestroy()
     }

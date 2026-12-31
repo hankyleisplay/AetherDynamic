@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.1
+
+- 修復授權懸浮窗後點擊「啟動動態島」立即閃退（`ViewTreeLifecycleOwner not found from IslandTouchContainer`）：補齊視窗根容器的 `Lifecycle` / `ViewModelStore` / `SavedStateRegistry` Owner 綁定，並在 `detach()` 先 `disposeComposition()` 再移除視圖。
+- 強化 `IslandService`、`IslandAccessibilityService` 的 `performAttach()` / `DESTROYED` 保護、個別廣播註冊容錯，以及通知解析異常防護。
+- 為液態凹橋、邊緣流光、圓形進度環加上 Canvas 尺寸防呆，並鉗制彈性動畫圓角與圓點寬度避免負值。
+- 升級 Android 15 CI 模擬器煙霧測試：自動授權懸浮窗並點擊「啟動動態島」，驗證無 `FATAL EXCEPTION` 且 `IslandService` 穩定運作。
+
 ## v0.2.0
 
 - 視覺全面重構：Apple 純黑 OLED / 動態彩光 / Aether 玻璃三大主題、iOS 彈簧/流體果凍物理曲線、API 31+ 柔焦轉場、液態凹橋雙活動分裂、6 柱彩色波形、邊緣 LED 流光與等寬數字（`tnum`）。

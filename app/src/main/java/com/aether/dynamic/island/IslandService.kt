@@ -125,6 +125,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     override fun onCreate() {
         super.onCreate()
         serviceInstanceRef = WeakReference(this)
+        savedStateController.performAttach()
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
@@ -144,7 +145,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
 
         syncOverlayOwnership()
         refreshVisibility()
-        DynamicNotificationListener.syncActiveNotifications()
+        runCatching { DynamicNotificationListener.syncActiveNotifications() }
         startTicker()
     }
 
@@ -180,7 +181,9 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         runCatching { unregisterReceiver(bluetoothReceiver) }
         overlayController?.detach()
         overlayController = null
-        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.CREATED)) {
+            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        }
         viewModelStore.clear()
         super.onDestroy()
     }
@@ -270,38 +273,46 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     // ---------- 廣播監聽 ----------
 
     private fun registerSystemReceivers() {
-        ContextCompat.registerReceiver(
-            this,
-            screenReceiver,
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-            },
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        ContextCompat.registerReceiver(
-            this,
-            batteryReceiver,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        ContextCompat.registerReceiver(
-            this,
-            ringerReceiver,
-            IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        ContextCompat.registerReceiver(
-            this,
-            bluetoothReceiver,
-            IntentFilter().apply {
-                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-                addAction(ACTION_BT_BATTERY_CHANGED)
-            },
-            ContextCompat.RECEIVER_EXPORTED,
-        )
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                },
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                batteryReceiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                ringerReceiver,
+                IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                bluetoothReceiver,
+                IntentFilter().apply {
+                    addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                    addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                    addAction(ACTION_BT_BATTERY_CHANGED)
+                },
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
     }
 
     private fun handleBatteryIntent(intent: Intent) {

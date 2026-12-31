@@ -206,7 +206,7 @@ fun IslandCapsule(
         animationSpec = islandSpringSpec(settings.animationStyle),
         label = "islandCornerRadius",
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
 
     // 活動切換 / 系統事件彈入的液態果凍彈跳
     val popScale = remember { Animatable(1f) }
@@ -1100,7 +1100,7 @@ private fun ExpandedIslandBody(
                     )
                     Box(
                         Modifier
-                            .width(dotWidth)
+                            .width(dotWidth.coerceAtLeast(2.dp))
                             .height(5.dp)
                             .clip(CircleShape)
                             .background(

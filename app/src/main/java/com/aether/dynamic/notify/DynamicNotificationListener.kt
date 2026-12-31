@@ -79,13 +79,13 @@ class DynamicNotificationListener : NotificationListenerService() {
     private fun parseStatusBarNotification(
         sbn: StatusBarNotification?,
         isInitialSync: Boolean,
-    ): NotificationActivity? {
-        val notification = sbn?.notification ?: return null
-        val packageName = sbn.packageName ?: return null
+    ): NotificationActivity? = runCatching {
+        val notification = sbn?.notification ?: return@runCatching null
+        val packageName = sbn.packageName ?: return@runCatching null
 
         val settings = Prefs.load(this)
-        if (!settings.enabled) return null
-        if (!IslandBus.serviceRunning.value && !IslandBus.accessibilityActive.value) return null
+        if (!settings.enabled) return@runCatching null
+        if (!IslandBus.serviceRunning.value && !IslandBus.accessibilityActive.value) return@runCatching null
 
         if (!NotificationClassifier.shouldProcessApp(
                 packageName = packageName,
@@ -95,15 +95,15 @@ class DynamicNotificationListener : NotificationListenerService() {
                 blockedPackages = settings.blockedPackages,
             )
         ) {
-            return null
+            return@runCatching null
         }
 
         // 隱私與螢幕狀態檢查：熄屏不顯示；秘密通知永遠跳過；鎖屏依使用者設定決定
         val isInteractive = getSystemService(PowerManager::class.java)?.isInteractive == true
         val isLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (!isInteractive) return null
-        if (isLocked && !settings.showOnLockscreen) return null
-        if (notification.visibility == Notification.VISIBILITY_SECRET) return null
+        if (!isInteractive) return@runCatching null
+        if (isLocked && !settings.showOnLockscreen) return@runCatching null
+        if (notification.visibility == Notification.VISIBILITY_SECRET) return@runCatching null
 
         val extras = notification.extras ?: Bundle.EMPTY
         val template = extras.getString(Notification.EXTRA_TEMPLATE)
@@ -131,7 +131,7 @@ class DynamicNotificationListener : NotificationListenerService() {
                 usesChronometer = usesChronometer,
             )
         ) {
-            return null
+            return@runCatching null
         }
 
         val kind = NotificationClassifier.classifyKind(
@@ -157,7 +157,7 @@ class DynamicNotificationListener : NotificationListenerService() {
             ActivityKind.MEDIA -> false // 由 MediaWatcher 專責處理
             ActivityKind.SYSTEM_EVENT -> true
         }
-        if (!kindAllowed) return null
+        if (!kindAllowed) return@runCatching null
 
         val appLabel = AppIconCache.getAppLabel(this, packageName)
         val appIcon = AppIconCache.getOrLoad(this, packageName, maxPx = 96)
@@ -197,7 +197,7 @@ class DynamicNotificationListener : NotificationListenerService() {
             0L
         }
 
-        return NotificationActivity(
+        NotificationActivity(
             key = sbn.key,
             packageName = packageName,
             appLabel = appLabel,
@@ -222,7 +222,7 @@ class DynamicNotificationListener : NotificationListenerService() {
             expiresAtMillis = expiresAt,
             autoExpandUntilMillis = autoExpandUntil,
         )
-    }
+    }.getOrNull()
 
     private data class RichTextResult(
         val title: String,

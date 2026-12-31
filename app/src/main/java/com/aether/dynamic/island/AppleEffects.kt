@@ -155,6 +155,7 @@ fun MetaballBridgeCanvas(
     if (splitFraction <= 0.01f || splitFraction >= 0.92f) return
     val neckStrength = (1f - splitFraction).coerceIn(0f, 1f)
     Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val h = heightPx.coerceAtLeast(1f)
         val w = gapPx.coerceAtLeast(1f)
         val cy = size.height / 2f
@@ -220,6 +221,7 @@ fun EdgeGlowHalo(
     Canvas(
         modifier = modifier.clip(shape),
     ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val rad = Math.toRadians(angle.toDouble())
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -358,6 +360,7 @@ fun CircularProgressRing(
     )
     Canvas(modifier = modifier.size(size)) {
         val stroke = strokeWidth.toPx()
+        if (this.size.width <= stroke || this.size.height <= stroke) return@Canvas
         val inset = stroke / 2f
         val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
         val topLeft = Offset(inset, inset)

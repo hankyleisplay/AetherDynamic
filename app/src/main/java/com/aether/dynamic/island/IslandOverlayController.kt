@@ -68,6 +68,7 @@ class IslandOverlayController(
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var rootContainer: IslandTouchContainer? = null
+    private var overlayComposeView: ComposeView? = null
     private var isAttached = false
 
     private var currentExpanded = false
@@ -83,6 +84,11 @@ class IslandOverlayController(
             if (settings.touchOutsideToCollapse && (IslandBus.expanded.value || IslandBus.quickReplyKey.value != null)) {
                 collapseCurrent()
             }
+        }.apply {
+            // Compose 的 WindowRecomposer 會從 window root（此容器）查詢 ViewTree Owners
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+            setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
         }
         val composeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -289,17 +295,24 @@ class IslandOverlayController(
             ),
         )
         rootContainer = container
+        overlayComposeView = composeView
         return try {
             windowManager.addView(container, buildLayoutParams(IslandBus.settings.value))
             isAttached = true
             true
         } catch (_: SecurityException) {
+            runCatching { composeView.disposeComposition() }
+            overlayComposeView = null
             rootContainer = null
             false
         } catch (_: WindowManager.BadTokenException) {
+            runCatching { composeView.disposeComposition() }
+            overlayComposeView = null
             rootContainer = null
             false
         } catch (_: Throwable) {
+            runCatching { composeView.disposeComposition() }
+            overlayComposeView = null
             rootContainer = null
             false
         }
@@ -308,6 +321,8 @@ class IslandOverlayController(
     fun detach() {
         val view = rootContainer ?: return
         isAttached = false
+        runCatching { overlayComposeView?.disposeComposition() }
+        overlayComposeView = null
         runCatching { windowManager.removeView(view) }
         rootContainer = null
     }

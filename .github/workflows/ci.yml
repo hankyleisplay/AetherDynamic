@@ -188,6 +188,41 @@ jobs:
           grep -q "Aether Dynamic" smoke-artifacts/emulator-window-dump.xml || { echo "Home text not found" >&2; exit 1; }
           grep -q "啟動動態島" smoke-artifacts/emulator-window-dump.xml || { echo "Start button not found" >&2; exit 1; }
           echo "SUCCESS: cold start OK"
+
+          # Tap-to-start smoke test: grant overlay permission, tap 啟動動態島, verify no crash and IslandService running
+          adb shell appops set com.aether.dynamic SYSTEM_ALERT_WINDOW allow
+          adb shell am start -W -S -n com.aether.dynamic/.MainActivity
+          sleep 4
+          adb shell uiautomator dump /sdcard/window_dump_start.xml
+          adb pull /sdcard/window_dump_start.xml smoke-artifacts/emulator-window-dump-start.xml
+          COORDS="$(python3 - <<'PY'
+          import re, xml.etree.ElementTree as ET
+          tree = ET.parse("smoke-artifacts/emulator-window-dump-start.xml")
+          for node in tree.iter("node"):
+              if node.attrib.get("text") == "啟動動態島":
+                  m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+                  if m:
+                      x1, y1, x2, y2 = map(int, m.groups())
+                      print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+                      break
+          PY
+          )"
+          [ -n "$COORDS" ] || { echo "Could not find 啟動動態島 bounds" >&2; exit 1; }
+          echo "Tapping 啟動動態島 at: $COORDS"
+          adb logcat -c
+          adb shell input tap $COORDS
+          sleep 5
+          adb logcat -d > smoke-artifacts/emulator-start-logcat.txt || true
+          if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-start-logcat.txt; then
+            echo "FATAL EXCEPTION detected after tapping 啟動動態島:" >&2
+            grep -A 25 "FATAL EXCEPTION" smoke-artifacts/emulator-start-logcat.txt >&2 || true
+            exit 1
+          fi
+          APP_PID_AFTER="$(adb shell pidof com.aether.dynamic | tr -d '\r' || true)"
+          [ -n "$APP_PID_AFTER" ] || { echo "App crashed after tapping 啟動動態島" >&2; exit 1; }
+          adb shell dumpsys activity services com.aether.dynamic > smoke-artifacts/emulator-services.txt || true
+          grep -q "IslandService" smoke-artifacts/emulator-services.txt || { echo "IslandService not running after tap" >&2; cat smoke-artifacts/emulator-services.txt >&2; exit 1; }
+          echo "SUCCESS: tap-to-start OK (IslandService running, no FATAL EXCEPTION)"
       - name: Upload smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4
