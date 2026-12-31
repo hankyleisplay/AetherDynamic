@@ -14,6 +14,8 @@ data class IslandSettings(
     val musicEnabled: Boolean = true,
     val chargingEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val led: Boolean = true,
+    val tapOpen: Boolean = false,
     val live: Boolean = true,
     val always: Boolean = true,
     val privateText: Boolean = false,
@@ -40,6 +42,8 @@ object Prefs {
             musicEnabled = p.getBoolean("music", true),
             chargingEnabled = p.getBoolean("charging", true),
             notificationsEnabled = p.getBoolean("notifications", true),
+            led = p.getBoolean("led", true),
+            tapOpen = p.getBoolean("tapOpen", false),
             live = p.getBoolean("live", true),
             always = p.getBoolean("always", true),
             privateText = p.getBoolean("private", false),
@@ -60,6 +64,8 @@ object Prefs {
             .putBoolean("music", s.musicEnabled)
             .putBoolean("charging", s.chargingEnabled)
             .putBoolean("notifications", s.notificationsEnabled)
+            .putBoolean("led", s.led)
+            .putBoolean("tapOpen", s.tapOpen)
             .putBoolean("live", s.live)
             .putBoolean("always", s.always)
             .putBoolean("private", s.privateText)
@@ -86,6 +92,8 @@ data class MediaState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val custom: List<android.media.session.PlaybackState.CustomAction> = emptyList(),
+    val canSeek: Boolean = true,
 )
 
 /** 短暫彈出的膠囊事件（通知 / 充電 / 計時結束） */
@@ -112,6 +120,7 @@ sealed interface TransientEvent {
     data class Charging(
         val percent: Int,
         val plugged: Boolean,
+        val alert: String? = null,
         override val expiresAtMillis: Long,
     ) : TransientEvent
 

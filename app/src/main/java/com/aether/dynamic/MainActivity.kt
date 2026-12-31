@@ -238,14 +238,20 @@ private fun SettingsScreen() {
             ToggleRow("音樂播放", "封面、歌名、波形與播放控制", settings.musicEnabled) {
                 updateSettings { s -> s.copy(musicEnabled = it) }
             }
-            ToggleRow("充電提示", "插電 / 拔電時彈出電量百分比", settings.chargingEnabled) {
+            ToggleRow("充電提示", "插拔、剩餘 15% 與充飽時提醒", settings.chargingEnabled) {
                 updateSettings { s -> s.copy(chargingEnabled = it) }
             }
-            ToggleRow("通知彈出", "輕觸展開，長按開啟來源 App", settings.notificationsEnabled) {
+            ToggleRow("通知彈出", "接收已允許的 App 通知", settings.notificationsEnabled) {
                 updateSettings { s -> s.copy(notificationsEnabled = it) }
             }
             ToggleRow("持續活動", "導航、通話、下載與其他常駐通知", settings.live) {
                 updateSettings { s -> s.copy(live = it) }
+            }
+            ToggleRow("通知提示燈", "有未查看通知時，在膠囊旁顯示呼吸光點", settings.led) {
+                updateSettings { s -> s.copy(led = it) }
+            }
+            ToggleRow("點按直接開啟", "開啟後，長按通知可展開詳細內容", settings.tapOpen) {
+                updateSettings { s -> s.copy(tapOpen = it) }
             }
             ToggleRow("待機顯示", "沒有活動時保留時鐘膠囊", settings.always) {
                 updateSettings { s -> s.copy(always = it) }
@@ -368,7 +374,7 @@ private fun SettingsScreen() {
         SectionCard(title = "關於") {
             Text(
                 "版本 ${BuildConfig.VERSION_NAME}\n" +
-                    "Kotlin + Jetpack Compose · 深藍青色 Aether 風格\n" +
+                    "Kotlin + Jetpack Compose · 冰藍玻璃 Aether 風格\n" +
                     "網路權限只用於檢查 GitHub Releases 更新；" +
                     "通知與媒體資訊只在本機顯示，不會上傳。",
                 color = Color.White.copy(alpha = 0.8f),
@@ -550,7 +556,7 @@ private fun DemoStage(s: IslandSettings) {
     val mode = when (sample) {
         0 -> music
         1 -> download
-        else -> CapsuleMode.Transient(TransientEvent.Charging(82, true, 0))
+        else -> CapsuleMode.Transient(TransientEvent.Charging(82, true, expiresAtMillis = 0))
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
         .background(Brush.linearGradient(listOf(Color(0xFF29495B), Color(0xFF526CA4), Color(0xFF806C9E))))

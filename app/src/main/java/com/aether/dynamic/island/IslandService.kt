@@ -255,6 +255,10 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     val expanded by IslandBus.expanded.collectAsState()
                     val now = nowMillis
 
+                    val unseen by LiveFeed.unseen.collectAsState()
+                    LaunchedEffect(expanded, unseen) {
+                        if (expanded) LiveFeed.unseen.value = emptySet()
+                    }
                     val notices by LiveFeed.items.collectAsState()
                     val pinned by LiveFeed.pinned.collectAsState()
                     val chosen by LiveFeed.chosen.collectAsState()
@@ -268,16 +272,23 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                             ?.let { add("music" to CapsuleMode.Music(it)) }
                     }
                     val selected = activities.firstOrNull { it.first == chosen } ?: activities.firstOrNull()
-                    val alert = resolveMode(settings, null, transient, TimerState(), now)
+                    val alert = when {
+                        transient == null || (!expanded && now >= transient!!.expiresAtMillis) -> CapsuleMode.Idle
+                        transient is TransientEvent.Notification && !settings.notificationsEnabled -> CapsuleMode.Idle
+                        transient is TransientEvent.Charging && !settings.chargingEnabled -> CapsuleMode.Idle
+                        transient is TransientEvent.TimerDone && !settings.timerEnabled -> CapsuleMode.Idle
+                        else -> CapsuleMode.Transient(transient!!)
+                    }
                     val mode = if (alert != CapsuleMode.Idle) alert else selected?.second ?: CapsuleMode.Idle
                     val other = if (alert != CapsuleMode.Idle) selected else
                         activities.getOrNull((activities.indexOfFirst { it.first == selected?.first } + 1) % activities.size.coerceAtLeast(1))
                             ?.takeIf { activities.size > 1 }
-                    LaunchedEffect(mode == CapsuleMode.Idle, settings.always, expanded) {
-                        idleHidden = mode == CapsuleMode.Idle && !settings.always && !expanded
+                    val showLed = settings.led && unseen.isNotEmpty()
+                    LaunchedEffect(mode == CapsuleMode.Idle, settings.always, expanded, showLed) {
+                        idleHidden = mode == CapsuleMode.Idle && !settings.always && !expanded && !showLed
                         applyWindowLayout()
                     }
-                    if (mode == CapsuleMode.Idle && !settings.always && !expanded) return@AetherDynamicTheme
+                    if (mode == CapsuleMode.Idle && !settings.always && !expanded && !showLed) return@AetherDynamicTheme
                     Box(
                         modifier = Modifier,
                         contentAlignment = when (settings.alignment) {
@@ -289,13 +300,20 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     IslandCapsule(
                         mode = mode,
                         accentIndex = settings.accent,
+                        led = showLed,
+                        tapOpen = settings.tapOpen,
                         onSeek = { mediaWatcher.seek(it) },
                         secondary = other?.second,
                         onSwitch = {
                             IslandBus.clearTransient()
                             LiveFeed.chosen.value = other?.first
                         },
-                        deck = { ActivityDeck(settings, activities, notices, mode) },
+                        deck = {
+                            if (mode is CapsuleMode.Music && mode.media.custom.isNotEmpty()) {
+                                MediaActions(mode.media) { mediaWatcher.customAction(mode.media.packageName, it) }
+                            }
+                            ActivityDeck(settings, activities, notices, mode)
+                        },
                         expanded = expanded,
                         scale = settings.scale,
                         batteryPercent = battery,
@@ -303,6 +321,8 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                         onNotificationClick = { event ->
                             try {
                                 event.contentIntent?.send()
+                                LiveFeed.unseen.value -= event.key
+                                IslandBus.setExpanded(false)
                             } catch (e: Exception) {
                                 // 來源 App 已不存在時忽略
                             }
@@ -366,34 +386,6 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         }
     }
 
-    /** 膠囊顯示優先序：短暫事件 > 計時器 > 音樂 > 待機 */
-    private fun resolveMode(
-        settings: IslandSettings,
-        media: MediaState?,
-        transient: TransientEvent?,
-        timer: TimerState,
-        now: Long,
-    ): CapsuleMode {
-        if (transient != null && (now < transient.expiresAtMillis || IslandBus.expanded.value)) {
-            val allowed = when (transient) {
-                is TransientEvent.Notification -> settings.notificationsEnabled
-                is TransientEvent.Charging -> settings.chargingEnabled
-                is TransientEvent.TimerDone -> settings.timerEnabled
-            }
-            if (allowed) return CapsuleMode.Transient(transient)
-        }
-        if (settings.timerEnabled && timer.endAtMillis > now) {
-            return CapsuleMode.Timer(
-                remainingMs = Format.remaining(timer.endAtMillis, now),
-                totalMs = timer.totalMs,
-            )
-        }
-        if (settings.musicEnabled && media != null) {
-            return CapsuleMode.Music(media)
-        }
-        return CapsuleMode.Idle
-    }
-
     // ---------- 每秒滴答：媒體輪詢、計時器、事件過期 ----------
 
     private fun startTicker() {
@@ -407,7 +399,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                 refreshVisibility()
                 val settings = IslandBus.settings.value
 
-                if (settings.musicEnabled) {
+                if (settings.musicEnabled && wasVisible) {
                     mediaWatcher.poll()
                 } else if (IslandBus.media.value != null) {
                     IslandBus.setMedia(null)
@@ -467,6 +459,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scaleLevel = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val percent = if (level >= 0 && scaleLevel > 0) level * 100 / scaleLevel else -1
+        val oldPercent = IslandBus.batteryPercent.value
         if (percent >= 0) IslandBus.setBatteryPercent(percent)
 
         val pluggedStatus = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
@@ -476,7 +469,13 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val previous = lastPlugged
         lastPlugged = plugged
         // 只有插拔狀態真的改變（且不是第一次收到）才彈膠囊
-        if (ChargingTransition.changed(previous, plugged) &&
+        val alert = when {
+            previous == null -> null
+            !plugged && oldPercent > 15 && percent in 0..15 -> "電量偏低"
+            plugged && oldPercent in 0..99 && percent == 100 -> "已充飽"
+            else -> null
+        }
+        if ((ChargingTransition.changed(previous, plugged) || alert != null) &&
             IslandBus.settings.value.chargingEnabled && percent >= 0 &&
             getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
         ) {
@@ -484,6 +483,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                 TransientEvent.Charging(
                     percent = percent,
                     plugged = plugged,
+                    alert = alert,
                     expiresAtMillis = System.currentTimeMillis() + 4_000,
                 )
             )

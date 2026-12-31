@@ -106,6 +106,8 @@ fun IslandCapsule(
     onCancelTimer: () -> Unit,
     modifier: Modifier = Modifier,
     accentIndex: Int = 0,
+    led: Boolean = false,
+    tapOpen: Boolean = false,
     secondary: CapsuleMode? = null,
     onSwitch: () -> Unit = {},
     onSeek: (Long) -> Unit = {},
@@ -171,7 +173,6 @@ fun IslandCapsule(
     Box(
         modifier = Modifier
             .widthIn(max = if (!expanded && secondary != null) 247.dp else 372.dp)
-            .animateContentSize(spring(dampingRatio = .74f, stiffness = 400f), alignment = Alignment.TopCenter)
             .graphicsLayer {
                 scaleX = squeeze * (1f + (popScale.value - 1f) * 1.14f)
                 scaleY = (2f - squeeze) * (1f + (popScale.value - 1f) * .65f)
@@ -181,12 +182,22 @@ fun IslandCapsule(
             .background(Brush.verticalGradient(listOf(Color(0xF31D2029), Color(0xFC06070B), Color(0xF70D101A))))
             .border(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), tint.copy(alpha = .2f),
                 Color(0x14FFFFFF), tint.copy(alpha = .62f))), shape)
+            .animateContentSize(spring(dampingRatio = .74f, stiffness = 400f), alignment = Alignment.TopCenter)
             .combinedClickable(interactionSource = interaction, indication = null,
                 onLongClick = {
                     val n = (mode as? CapsuleMode.Transient)?.event as? TransientEvent.Notification
-                    if (n?.contentIntent != null) onNotificationClick(n) else onToggleExpand()
-                }, onClick = onToggleExpand)
+                    if (!tapOpen && n?.contentIntent != null) onNotificationClick(n) else onToggleExpand()
+                }, onClick = {
+                    val n = (mode as? CapsuleMode.Transient)?.event as? TransientEvent.Notification
+                    if (tapOpen && !expanded && n?.contentIntent != null) onNotificationClick(n) else onToggleExpand()
+                })
     ) {
+      if (led && !expanded) {
+          val pulse = rememberInfiniteTransition(label = "unread")
+          val strength by pulse.animateFloat(.38f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
+          Box(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).size(6.dp)
+              .graphicsLayer { alpha = strength }.background(tint, CircleShape))
+      }
       // 展開卡背景：歌曲封面放大模糊 + 深色遮罩，文字保持可讀
       val coverArt = (mode as? CapsuleMode.Music)?.media?.art
       if (expanded && coverArt != null) {
@@ -398,7 +409,7 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
                     },
             )
             Text(
-                text = if (event.plugged) "充電中 ${event.percent}%" else "已拔除 ${event.percent}%",
+                text = (event.alert ?: if (event.plugged) "充電中" else "已拔除") + " ${event.percent}%",
                 color = Color.White,
                 fontSize = (13 * scale).sp,
                 fontWeight = FontWeight.SemiBold,
@@ -466,6 +477,7 @@ private fun ExpandedContent(
                 if (mode.media.durationMs > 0) {
                     var drag by remember(mode.media.title) { mutableStateOf<Float?>(null) }
                     Slider(
+                        enabled = mode.media.canSeek,
                         value = drag ?: (mode.media.positionMs.toFloat() / mode.media.durationMs).coerceIn(0f, 1f),
                         onValueChange = { drag = it },
                         onValueChangeFinished = {

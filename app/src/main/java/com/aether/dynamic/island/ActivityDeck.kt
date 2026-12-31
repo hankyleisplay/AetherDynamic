@@ -107,3 +107,10 @@ internal fun ActivityDeck(s: IslandSettings, activities: List<Pair<String, Capsu
         }
     }
 }
+
+@Composable
+internal fun MediaActions(media: MediaState, perform: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        media.custom.forEach { action -> Pill(action.name.toString()) { perform(action.action) } }
+    }
+}
