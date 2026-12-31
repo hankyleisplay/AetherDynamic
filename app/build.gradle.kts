@@ -37,7 +37,7 @@ android {
                 storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "aetherdynamic"
                 keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: storePassword
-                storeType = "PKCS12"
+                storeType = System.getenv("ANDROID_KEYSTORE_TYPE") ?: "PKCS12"
             }
             enableV1Signing = true
             enableV2Signing = true

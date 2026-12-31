@@ -33,7 +33,7 @@ Kotlin + Jetpack Compose Material 3，原創冰藍玻璃 Aether 風格，繁體�
 - CI（GitHub Actions）會跑單元測試、上傳 Debug APK（`aetherdynamic-debug-apk`，保留 7 天），並建置簽章 Release APK、
   產出 `SHA256SUMS.txt`，並在 Android 15 模擬器做冷啟動煙霧測試。
 - 簽章只用正式金鑰（GitHub Secrets 注入），repo 內不放金鑰與密碼；
-  缺 secrets 時 Release 建置會明確失敗。設定步驟見下方「正式簽章」。
+  缺 secrets 時 Release 建置會明確失敗；簽章預檢在編譯前驗證 keystore、alias、私鑰密碼並自動辨識 JKS / PKCS12。設定步驟見下方「正式簽章」。
 
 ## 正式簽章（維護者）
 
@@ -45,7 +45,7 @@ Release APK 以維護者自己的 keystore 簽章，金鑰與密碼**只放在 G
 1. 在自己電腦產生 keystore（密碼自己保管並備份，遺失就無法再更新 App）：
 
    ```powershell
-   keytool -genkeypair -v -keystore aetherdynamic-release.keystore -alias aetherdynamic -keyalg RSA -keysize 2048 -validity 10000
+   keytool -genkeypair -v -storetype PKCS12 -keystore aetherdynamic-release.keystore -alias aetherdynamic -keyalg RSA -keysize 2048 -validity 10000
    ```
 
 2. 把 keystore 轉成 base64（單行）：
@@ -57,7 +57,7 @@ Release APK 以維護者自己的 keystore 簽章，金鑰與密碼**只放在 G
 3. 到 GitHub repo **Settings → Secrets and variables → Actions** 新增：
    `ANDROID_KEYSTORE_BASE64`（上一步內容）、`ANDROID_KEYSTORE_PASSWORD`、
    `ANDROID_KEY_ALIAS`（`aetherdynamic`）、`ANDROID_KEY_PASSWORD`。
-4. 之後打 tag，CI 會用正式金鑰簽章；缺任一 secret 時 CI 明確報錯中止。
+4. CI 會先驗證金鑰，再建置正式簽章 APK；缺少 keystore 或密碼會明確中止。未設定 alias 時使用 `aetherdynamic`，未設定私鑰密碼時使用 keystore 密碼。正式金鑰請自行備份，勿重新產生以免破壞已安裝版本的更新相容性。
 
 ## 已知限制
 
