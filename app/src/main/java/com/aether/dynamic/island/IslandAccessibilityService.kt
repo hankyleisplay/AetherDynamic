@@ -81,9 +81,9 @@ class IslandAccessibilityService :
 
     private fun refreshDeviceMetrics() {
         runCatching {
+            Prefs.restoreDeviceMetrics(this)
             val profile = DeviceCutoutDetector.detect(this)
-            IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
-            IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+            IslandBus.updateDeviceMetrics(profile, fromActivityWindow = false)
         }
     }
 

@@ -271,6 +271,17 @@ object DeviceCutoutDetector {
             else -> 0
         }
 
+        val fallbackWidthDp = when (fallbackPosition) {
+            CutoutPosition.CENTER_PILL -> 52
+            CutoutPosition.CENTER_PUNCH,
+            CutoutPosition.LEFT_PUNCH,
+            CutoutPosition.RIGHT_PUNCH,
+            CutoutPosition.TOP_NOTCH,
+            -> 24
+            CutoutPosition.BEZEL_NO_CUTOUT -> 0
+        }
+        val fallbackHeightDp = if (fallbackPosition == CutoutPosition.BEZEL_NO_CUTOUT) 0 else 22
+
         return DeviceCutoutProfile(
             brand = displayBrand,
             model = model.trim(),
@@ -283,8 +294,8 @@ object DeviceCutoutDetector {
             statusBarHeightDp = resolvedStatusBarDp,
             cutoutTopDp = 0,
             cutoutBottomDp = if (fallbackPosition == CutoutPosition.BEZEL_NO_CUTOUT) 0 else resolvedStatusBarDp,
-            cutoutWidthDp = 0,
-            cutoutHeightDp = 0,
+            cutoutWidthDp = fallbackWidthDp,
+            cutoutHeightDp = fallbackHeightDp,
             recommendedTopOffsetDp = topOffset,
             recommendedHorizontalOffsetDp = horizontalOffset,
             recommendedAlignment = alignment,
@@ -323,8 +334,8 @@ object DeviceCutoutDetector {
                     ModelCutoutSpec("Samsung Galaxy Z Flip", DeviceFormFactor.FOLDABLE, CutoutPosition.CENTER_PUNCH, 6, 34)
                 startsAny("SM-G970", "SM-G973", "SM-G975") ->
                     ModelCutoutSpec("Samsung Galaxy S10 系列", DeviceFormFactor.PHONE, CutoutPosition.RIGHT_PUNCH, 6, 34)
-                startsAny("SM-G99", "SM-S90", "SM-S91", "SM-S92", "SM-S93", "SM-S71", "SM-S72") ->
-                    ModelCutoutSpec("Samsung Galaxy S21–S25 系列", DeviceFormFactor.PHONE, CutoutPosition.CENTER_PUNCH, 6, 34)
+                startsAny("SM-G99", "SM-S90", "SM-S91", "SM-S92", "SM-S93", "SM-S94", "SM-S71", "SM-S72", "SM-S73") ->
+                    ModelCutoutSpec("Samsung Galaxy S21–S26 / FE 系列", DeviceFormFactor.PHONE, CutoutPosition.CENTER_PUNCH, 6, 34)
                 startsAny("SM-N97", "SM-N98") ->
                     ModelCutoutSpec("Samsung Galaxy Note 10/20", DeviceFormFactor.PHONE, CutoutPosition.CENTER_PUNCH, 6, 34)
                 startsAny("SM-A", "SM-M", "SM-E") ->

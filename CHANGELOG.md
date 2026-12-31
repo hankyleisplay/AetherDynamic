@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.4
+
+- 徹底避開前鏡頭挖孔遮擋（含 Galaxy S25 FE `SM-S731*` 與 `SM-S94`）：持久化硬體挖孔幾何資訊，收合膠囊改採雙翼對稱避孔排版（`CutoutAwareCompactRow`），展開卡片依挖孔底部精算安全上內距。
+- 修正系統碼錶與倒數計時器（Samsung Clock / Google Clock 等）：新增 `TimerNotificationParser` 並支援 `RemoteViews` / `shortCriticalText` 解析、暫停狀態凍結、合成即時跳動基準、正計時碼錶進度環動畫，排除鬧鐘提醒誤判。
+- 初始動態島待機展開中樞自動偵測閃光燈硬體（`IslandService.hasFlashlight`），無閃光燈裝置隱藏「手電筒」按鈕。
+- 升級 Apple 慢速 Q 彈收回動畫：新增非對稱彈簧（`islandMorphSpringSpec`）、頂端錨定液態回彈，並同步延長懸浮窗縮窗延遲避免截斷彈跳。
+
 ## v0.2.3
 
 - 徹底修復「停止不了動態島」：`IslandAccessibilityService` 嚴格連動 `settings.enabled` 立即卸載無障礙懸浮層、`IslandResolver` / `IslandOverlayController` 雙重停用保護與隱藏時 `FLAG_NOT_TOUCHABLE`、展開透明區域點擊自動收合、`IslandService` `ACTION_STOP` 通知快捷按鈕與 `START_NOT_STICKY` 防重啟。

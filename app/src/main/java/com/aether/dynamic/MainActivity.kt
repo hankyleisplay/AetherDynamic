@@ -173,8 +173,8 @@ private fun ControlCenterApp() {
         hostView.post {
             runCatching {
                 val profile = DeviceCutoutDetector.detect(context, hostView)
-                IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
-                IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+                IslandBus.updateDeviceMetrics(profile, fromActivityWindow = true)
+                Prefs.saveDeviceMetrics(context, profile)
                 val current = IslandBus.settings.value
                 if (!current.hasManualPosition) {
                     val aligned = current.copy(
@@ -1152,8 +1152,8 @@ private fun AppearanceTab(
                 onClick = {
                     val profile = DeviceCutoutDetector.detect(context, hostView)
                     detectedProfile = profile
-                    IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
-                    IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+                    IslandBus.updateDeviceMetrics(profile, fromActivityWindow = true)
+                    Prefs.saveDeviceMetrics(context, profile)
                     onUpdateSettings { s ->
                         s.copy(
                             topOffsetDp = profile.recommendedTopOffsetDp,

@@ -11,9 +11,16 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.Chronometer
+import android.widget.FrameLayout
+import android.widget.TextView
 import com.aether.dynamic.island.ActivityKind
 import com.aether.dynamic.island.IslandBus
 import com.aether.dynamic.island.NotificationActionItem
@@ -116,33 +123,60 @@ class DynamicNotificationListener : NotificationListenerService() {
         val hasProgress = progressMax > 0 || progressIndeterminate
         val usesChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
         val chronometerCountDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
+        val shortCriticalText = extras.getCharSequence("android.shortCriticalText")?.toString().orEmpty()
 
-        val (title, text, subText, messageAvatar) = extractRichContent(extras)
+        @Suppress("DEPRECATION")
+        val hasRemoteViews = notification.contentView != null || notification.bigContentView != null
+
+        val (rawTitle, rawText, subText, messageAvatar) = extractRichContent(extras)
+        val isClockLike = NotificationClassifier.isClockOrTimerPackage(packageName) ||
+            notification.category == Notification.CATEGORY_ALARM ||
+            notification.category == "stopwatch"
+        val rvData = if (hasRemoteViews && (isClockLike || (rawTitle.isBlank() && rawText.isBlank()))) {
+            extractFromRemoteViews(packageName, notification)
+        } else {
+            RemoteViewsTimerData()
+        }
+
+        val effectiveTitle = rawTitle.ifBlank { rvData.texts.firstOrNull().orEmpty() }
+        val effectiveText = rawText.ifBlank {
+            rvData.texts.firstOrNull { it != effectiveTitle }.orEmpty()
+        }
+        val effectiveUsesChronometer = usesChronometer || rvData.chronometerBaseEpoch > 0L
+        val effectiveChronometerCountDown = chronometerCountDown || rvData.chronometerCountDown
 
         if (NotificationClassifier.isNoiseNotification(
                 packageName = packageName,
                 template = template,
                 isGroupSummary = isGroupSummary,
                 isOngoing = isOngoing,
-                title = title,
-                text = text,
+                title = effectiveTitle,
+                text = effectiveText,
                 subText = subText,
                 hasProgress = hasProgress,
-                usesChronometer = usesChronometer,
+                usesChronometer = effectiveUsesChronometer,
+                shortCriticalText = shortCriticalText,
+                hasRemoteViews = hasRemoteViews,
             )
         ) {
             return@runCatching null
         }
 
+        val combinedForClassify = if (rvData.texts.isNotEmpty()) {
+            "$effectiveText ${rvData.texts.joinToString(" ")}"
+        } else {
+            effectiveText
+        }
         val kind = NotificationClassifier.classifyKind(
             packageName = packageName,
             category = notification.category,
-            title = title,
-            text = text,
+            title = effectiveTitle,
+            text = combinedForClassify,
             isOngoing = isOngoing,
-            usesChronometer = usesChronometer,
+            usesChronometer = effectiveUsesChronometer,
             progressMax = progressMax,
             progressIndeterminate = progressIndeterminate,
+            shortCriticalText = shortCriticalText,
         )
 
         // 過濾使用者已關閉的分類
@@ -179,7 +213,28 @@ class DynamicNotificationListener : NotificationListenerService() {
 
         val actions = extractActions(notification)
         val now = System.currentTimeMillis()
-        val expiresAt = if (isOngoing || settings.keepNotificationsPersistent) {
+        val postedAt = sbn.postTime.takeIf { it > 0L } ?: now
+        val timerInfo = if (kind == ActivityKind.TIMER) {
+            TimerNotificationParser.resolveTimerInfo(
+                category = notification.category,
+                title = effectiveTitle,
+                text = effectiveText,
+                subText = subText,
+                shortCriticalText = shortCriticalText,
+                remoteTexts = rvData.texts,
+                actionTitles = actions.map { it.title },
+                usesChronometer = effectiveUsesChronometer,
+                chronometerCountDown = effectiveChronometerCountDown,
+                notificationWhen = notification.`when`,
+                rvChronometerBaseEpoch = rvData.chronometerBaseEpoch,
+                postedAtMillis = postedAt,
+                nowMillis = now,
+            )
+        } else {
+            null
+        }
+
+        val expiresAt = if (kind == ActivityKind.TIMER || isOngoing || settings.keepNotificationsPersistent) {
             Long.MAX_VALUE
         } else {
             now + settings.notificationDurationSec * 1_000L
@@ -202,8 +257,8 @@ class DynamicNotificationListener : NotificationListenerService() {
             packageName = packageName,
             appLabel = appLabel,
             kind = kind,
-            title = title.ifBlank { appLabel },
-            text = text,
+            title = timerInfo?.cleanLabel ?: effectiveTitle.ifBlank { appLabel },
+            text = effectiveText,
             subText = subText,
             appIcon = appIcon,
             largeIcon = largeIcon,
@@ -212,17 +267,75 @@ class DynamicNotificationListener : NotificationListenerService() {
             contentIntent = notification.contentIntent,
             actions = actions,
             isOngoing = isOngoing,
-            usesChronometer = usesChronometer,
-            chronometerCountDown = chronometerCountDown,
-            baseTimeMillis = notification.`when`.takeIf { it > 0L } ?: now,
+            usesChronometer = timerInfo?.usesLiveClock ?: effectiveUsesChronometer,
+            chronometerCountDown = timerInfo?.isCountDown ?: effectiveChronometerCountDown,
+            baseTimeMillis = timerInfo?.baseTimeMillis ?: (notification.`when`.takeIf { it > 0L } ?: now),
             progress = progress,
             progressMax = progressMax,
             progressIndeterminate = progressIndeterminate,
-            postedAtMillis = sbn.postTime.takeIf { it > 0L } ?: now,
+            postedAtMillis = postedAt,
             expiresAtMillis = expiresAt,
             autoExpandUntilMillis = autoExpandUntil,
+            isPaused = timerInfo?.isPaused ?: false,
+            pausedDurationMs = timerInfo?.pausedDurationMs ?: 0L,
+            displayTimeFallback = timerInfo?.displayFallback.orEmpty(),
         )
     }.getOrNull()
+
+    private data class RemoteViewsTimerData(
+        val chronometerBaseEpoch: Long = 0L,
+        val chronometerCountDown: Boolean = false,
+        val texts: List<String> = emptyList(),
+    )
+
+    private fun extractFromRemoteViews(
+        packageName: String,
+        notification: Notification,
+    ): RemoteViewsTimerData = runCatching {
+        val pkgCtx = createPackageContext(packageName, Context.CONTEXT_IGNORE_SECURITY)
+        val texts = mutableListOf<String>()
+        var chronoEpoch = 0L
+        var chronoCountDown = false
+
+        fun walk(view: View?) {
+            if (view == null) return
+            when (view) {
+                is Chronometer -> {
+                    val base = view.base
+                    if (base > 0L && chronoEpoch == 0L) {
+                        chronoEpoch = System.currentTimeMillis() + (base - SystemClock.elapsedRealtime())
+                        chronoCountDown = view.isCountDown
+                    }
+                    val t = view.text?.toString()?.trim().orEmpty()
+                    if (t.isNotEmpty()) texts += t
+                }
+                is TextView -> if (view !is Button) {
+                    val t = view.text?.toString()?.trim().orEmpty()
+                    if (t.isNotEmpty()) texts += t
+                }
+                is ViewGroup -> {
+                    for (i in 0 until view.childCount) {
+                        walk(view.getChildAt(i))
+                    }
+                }
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        val candidates = listOfNotNull(notification.bigContentView, notification.contentView)
+        for (rv in candidates) {
+            runCatching {
+                val container = FrameLayout(pkgCtx)
+                val inflated = rv.apply(pkgCtx, container)
+                walk(inflated)
+            }
+        }
+        RemoteViewsTimerData(
+            chronometerBaseEpoch = chronoEpoch,
+            chronometerCountDown = chronoCountDown,
+            texts = texts.distinct(),
+        )
+    }.getOrDefault(RemoteViewsTimerData())
 
     private data class RichTextResult(
         val title: String,

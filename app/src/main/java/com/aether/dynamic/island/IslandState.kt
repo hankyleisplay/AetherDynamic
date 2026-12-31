@@ -228,6 +228,33 @@ object Prefs {
         IslandBus.updateSettings(s)
     }
 
+    fun saveDeviceMetrics(context: Context, profile: DeviceCutoutProfile) {
+        val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt("detectedStatusBarDp", profile.statusBarHeightDp.coerceAtLeast(0))
+            .putInt("detectedCutoutBottomDp", profile.cutoutBottomDp.coerceAtLeast(0))
+            .putInt("detectedCutoutWidthDp", profile.cutoutWidthDp.coerceAtLeast(0))
+            .putString("detectedCutoutPosition", profile.cutoutPosition.name)
+            .apply()
+    }
+
+    fun restoreDeviceMetrics(context: Context) {
+        val p = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val statusBar = p.getInt("detectedStatusBarDp", 0)
+        val cutoutBottom = p.getInt("detectedCutoutBottomDp", 0)
+        val cutoutWidth = p.getInt("detectedCutoutWidthDp", 0)
+        val posName = p.getString("detectedCutoutPosition", null)
+        val pos = enumValueOrDefault(posName, CutoutPosition.BEZEL_NO_CUTOUT)
+        if (statusBar > 0 && IslandBus.statusBarHeightDp.value == 0) {
+            IslandBus.setStatusBarHeightDp(statusBar)
+        }
+        if (IslandBus.cutoutBottomDp.value == 0 && (cutoutBottom > 0 || cutoutWidth > 0)) {
+            IslandBus.setCutoutBottomDp(cutoutBottom)
+            IslandBus.setCutoutWidthDp(cutoutWidth)
+            IslandBus.setCutoutPosition(pos)
+        }
+    }
+
     private inline fun <reified T : Enum<T>> enumValueOrDefault(name: String?, default: T): T {
         if (name.isNullOrBlank()) return default
         return runCatching { enumValueOf<T>(name) }.getOrDefault(default)
@@ -284,6 +311,9 @@ data class NotificationActivity(
     val postedAtMillis: Long = 0L,
     val expiresAtMillis: Long = Long.MAX_VALUE,
     val autoExpandUntilMillis: Long = 0L,
+    val isPaused: Boolean = false,
+    val pausedDurationMs: Long = 0L,
+    val displayTimeFallback: String = "",
 )
 
 /** 系統短暫事件（充電 / 藍牙音訊 / 靜音響鈴 / 計時結束） */
@@ -394,6 +424,12 @@ object IslandBus {
 
     private val _cutoutBottomDp = MutableStateFlow(0)
     val cutoutBottomDp: StateFlow<Int> = _cutoutBottomDp.asStateFlow()
+
+    private val _cutoutWidthDp = MutableStateFlow(0)
+    val cutoutWidthDp: StateFlow<Int> = _cutoutWidthDp.asStateFlow()
+
+    private val _cutoutPosition = MutableStateFlow(CutoutPosition.BEZEL_NO_CUTOUT)
+    val cutoutPosition: StateFlow<CutoutPosition> = _cutoutPosition.asStateFlow()
 
     fun updateSettings(s: IslandSettings) {
         _settings.value = s
@@ -539,6 +575,25 @@ object IslandBus {
 
     fun setCutoutBottomDp(bottomDp: Int) {
         _cutoutBottomDp.value = bottomDp.coerceAtLeast(0)
+    }
+
+    fun setCutoutWidthDp(widthDp: Int) {
+        _cutoutWidthDp.value = widthDp.coerceAtLeast(0)
+    }
+
+    fun setCutoutPosition(position: CutoutPosition) {
+        _cutoutPosition.value = position
+    }
+
+    fun updateDeviceMetrics(profile: DeviceCutoutProfile, fromActivityWindow: Boolean = false) {
+        if (profile.statusBarHeightDp > 0) {
+            _statusBarHeightDp.value = profile.statusBarHeightDp
+        }
+        if (fromActivityWindow || profile.usedHardwareCutout || _cutoutBottomDp.value == 0) {
+            _cutoutBottomDp.value = profile.cutoutBottomDp.coerceAtLeast(0)
+            _cutoutWidthDp.value = profile.cutoutWidthDp.coerceAtLeast(0)
+            _cutoutPosition.value = profile.cutoutPosition
+        }
     }
 
     fun markAutoExpandedCollapsed(key: String?) {

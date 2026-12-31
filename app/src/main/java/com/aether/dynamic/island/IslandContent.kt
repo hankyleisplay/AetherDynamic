@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -108,10 +109,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aether.dynamic.util.AppIconCache
 import com.aether.dynamic.util.Format
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -170,7 +173,12 @@ fun IslandCapsule(
     horizontalOffsetPx: Float = 0f,
     statusBarHeightDp: Int = 0,
     cutoutBottomDp: Int = 0,
+    cutoutWidthDp: Int = 0,
+    cutoutPosition: CutoutPosition = CutoutPosition.BEZEL_NO_CUTOUT,
+    hasFlashlight: Boolean? = null,
 ) {
+    val context = LocalContext.current
+    val resolvedHasFlashlight = hasFlashlight ?: remember(context) { IslandService.hasFlashlight(context) }
     val view = LocalView.current
     val density = LocalDensity.current
     val primary = displayState.primary
@@ -178,6 +186,19 @@ fun IslandCapsule(
     val accent = Color(primary.accentColor)
     val scale = settings.scale.coerceIn(0.8f, 1.3f)
     val pillHeight = (settings.pillHeightDp * scale).dp
+
+    val hasCenterCutout = settings.alignment == 1 &&
+        (cutoutPosition == CutoutPosition.CENTER_PUNCH ||
+            cutoutPosition == CutoutPosition.CENTER_PILL ||
+            cutoutPosition == CutoutPosition.TOP_NOTCH) &&
+        cutoutWidthDp > 0
+    val centerHoleGapDp = if (hasCenterCutout) (cutoutWidthDp + 14).coerceIn(32, 64).dp else 0.dp
+    val leadingSafePadDp = if (settings.alignment == 0 && cutoutPosition == CutoutPosition.LEFT_PUNCH && cutoutWidthDp > 0) {
+        (cutoutWidthDp + 8).coerceIn(24, 44).dp
+    } else 0.dp
+    val trailingSafePadDp = if (settings.alignment == 2 && cutoutPosition == CutoutPosition.RIGHT_PUNCH && cutoutWidthDp > 0) {
+        (cutoutWidthDp + 8).coerceIn(24, 44).dp
+    } else 0.dp
 
     fun performHaptic(strong: Boolean = false) {
         if (!settings.hapticFeedback) return
@@ -205,7 +226,7 @@ fun IslandCapsule(
         glowPulse = glowPulse,
     )
 
-    // 圓角隨展開與填滿通知列狀態平滑變化
+    // 圓角隨展開與填滿通知列狀態平滑變化（非對稱彈簧：收回更柔順帶 Q 彈回彈）
     val fillTopExpanded = expanded && settings.fillStatusBarGap
     val flushTopCollapsed = !expanded && settings.fillStatusBarGap && settings.topOffsetDp == 0
     val topCornerRadius by animateDpAsState(
@@ -215,12 +236,12 @@ fun IslandCapsule(
             expanded -> 38.dp
             else -> pillHeight / 2f
         },
-        animationSpec = islandSpringSpec(settings.animationStyle),
+        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded),
         label = "islandTopCornerRadius",
     )
     val bottomCornerRadius by animateDpAsState(
         targetValue = if (expanded) 38.dp else (pillHeight / 2f),
-        animationSpec = islandSpringSpec(settings.animationStyle),
+        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded),
         label = "islandBottomCornerRadius",
     )
     val safeTopCorner = topCornerRadius.coerceAtLeast(0.dp)
@@ -239,6 +260,30 @@ fun IslandCapsule(
             popScale.snapTo(0.88f)
             popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle))
         }
+    }
+
+    // 卡片收回頂端錨定液態回彈（模擬 iOS Dynamic Island 收合後微縮再彈回的果凍彈性）
+    val collapseBounceX = remember { Animatable(1f) }
+    val collapseBounceY = remember { Animatable(1f) }
+    var wasExpandedBefore by remember { mutableStateOf(expanded) }
+    LaunchedEffect(expanded, settings.animationStyle) {
+        if (wasExpandedBefore && !expanded) {
+            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.96f else 0.93f
+            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.02f else 1.05f
+            val reboundSpec = spring<Float>(
+                dampingRatio = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.62f else 0.46f,
+                stiffness = if (settings.animationStyle == AnimationStyle.SNAPPY) 360f else 205f,
+            )
+            launch {
+                collapseBounceX.animateTo(dipX, animationSpec = tween(durationMillis = 90))
+                collapseBounceX.animateTo(1f, animationSpec = reboundSpec)
+            }
+            launch {
+                collapseBounceY.animateTo(stretchY, animationSpec = tween(durationMillis = 90))
+                collapseBounceY.animateTo(1f, animationSpec = reboundSpec)
+            }
+        }
+        wasExpandedBefore = expanded
     }
 
     // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
@@ -282,6 +327,11 @@ fun IslandCapsule(
             },
         mainContent = {
             // ---------- 主膠囊 / 全寬展開大卡 ----------
+            val collapsedMaxW = if (hasCenterCutout) {
+                if (showSecondary) 260.dp else 328.dp
+            } else {
+                if (showSecondary) 220.dp else 284.dp
+            }
             Box(
                 modifier = (
                     if (expanded) {
@@ -289,17 +339,17 @@ fun IslandCapsule(
                     } else {
                         Modifier.widthIn(
                             min = if (primary is IslandItem.IdleItem) (122f * scale).dp else 132.dp,
-                            max = if (showSecondary) 220.dp else 284.dp,
+                            max = collapsedMaxW,
                         )
                     }
                     )
                     .animateContentSize(
-                        animationSpec = islandSpringSpec(settings.animationStyle),
+                        animationSpec = islandMorphSpringSpec<IntSize>(settings.animationStyle, expanding = expanded),
                         alignment = Alignment.TopCenter,
                     )
                     .graphicsLayer {
-                        scaleX = 1f + (popScale.value - 1f) * 0.85f
-                        scaleY = 1f + (popScale.value - 1f) * 0.60f
+                        scaleX = (1f + (popScale.value - 1f) * 0.85f) * collapseBounceX.value
+                        scaleY = (1f + (popScale.value - 1f) * 0.60f) * collapseBounceY.value
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
                     .shadow(
@@ -421,15 +471,21 @@ fun IslandCapsule(
                     )
                 }
 
-                // 內容區塊（附 Apple 柔焦過場）
-                val expandedTopPad = if (fillTopExpanded) {
-                    maxOf(cutoutBottomDp + 6, (statusBarHeightDp * 0.72f).toInt(), 18).coerceIn(18, 54).dp
-                } else {
-                    18.dp
+                // 內容區塊（附 Apple 柔焦過場，並精算避開挖孔相機的展開上內距）
+                val cardTopY = if (fillTopExpanded) 0 else settings.topOffsetDp
+                val effectiveCutoutBottom = maxOf(
+                    cutoutBottomDp,
+                    if (cutoutWidthDp > 0) statusBarHeightDp else 0,
+                )
+                val expandedTopPad = when {
+                    effectiveCutoutBottom > 0 -> ((effectiveCutoutBottom - cardTopY) + 10).coerceIn(18, 64).dp
+                    fillTopExpanded -> maxOf((statusBarHeightDp * 0.72f).toInt(), 18).coerceIn(18, 54).dp
+                    else -> 18.dp
                 }
                 AppleContentTransition(
                     contentKey = contentKey,
                     animationStyle = settings.animationStyle,
+                    expanding = expanded,
                     modifier = if (expanded) {
                         Modifier
                             .fillMaxWidth()
@@ -437,7 +493,10 @@ fun IslandCapsule(
                     } else {
                         Modifier
                             .height(pillHeight)
-                            .padding(horizontal = (12f * scale).dp)
+                            .padding(
+                                start = (12f * scale).dp + leadingSafePadDp,
+                                end = (12f * scale).dp + trailingSafePadDp,
+                            )
                     },
                 ) {
                     if (expanded) {
@@ -450,6 +509,7 @@ fun IslandCapsule(
                             nowMillis = nowMillis,
                             quickReplyKey = quickReplyKey,
                             flashlightOn = flashlightOn,
+                            hasFlashlight = resolvedHasFlashlight,
                             onCollapse = onCollapse,
                             onOpenApp = onOpenApp,
                             onPlayPause = onPlayPause,
@@ -482,6 +542,7 @@ fun IslandCapsule(
                             isLocked = isLocked,
                             nowMillis = nowMillis,
                             pillHeight = pillHeight,
+                            centerHoleGap = centerHoleGapDp,
                         )
                     }
                 }
@@ -593,6 +654,59 @@ private fun CenteredSplitIslandLayout(
 // =========================================================================
 
 @Composable
+private fun CutoutAwareCompactRow(
+    centerHoleGap: Dp,
+    pillHeight: Dp,
+    spacing: Dp,
+    left: @Composable () -> Unit,
+    right: @Composable () -> Unit,
+) {
+    if (centerHoleGap <= 0.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            modifier = Modifier.height(pillHeight),
+        ) {
+            left()
+            right()
+        }
+    } else {
+        Layout(
+            content = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    modifier = Modifier.height(pillHeight),
+                ) { left() }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.End),
+                    modifier = Modifier.height(pillHeight),
+                ) { right() }
+            },
+            modifier = Modifier.height(pillHeight),
+        ) { measurables, constraints ->
+            val gapPx = centerHoleGap.roundToPx().coerceAtLeast(0)
+            val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else 1200
+            val maxWing = ((maxW - gapPx) / 2).coerceAtLeast(0)
+            val leftP = measurables[0].measure(
+                Constraints(minWidth = 0, maxWidth = maxWing, minHeight = 0, maxHeight = constraints.maxHeight)
+            )
+            val rightP = measurables[1].measure(
+                Constraints(minWidth = 0, maxWidth = maxWing, minHeight = 0, maxHeight = constraints.maxHeight)
+            )
+            val wingW = maxOf(leftP.width, rightP.width)
+            val totalW = (wingW * 2 + gapPx).coerceIn(constraints.minWidth, maxW)
+            val height = maxOf(leftP.height, rightP.height, constraints.minHeight)
+            layout(totalW, height) {
+                leftP.placeRelative(0, (height - leftP.height) / 2)
+                rightP.placeRelative((totalW - rightP.width).coerceAtLeast(0), (height - rightP.height) / 2)
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompactIslandBody(
     item: IslandItem,
     settings: IslandSettings,
@@ -601,338 +715,469 @@ private fun CompactIslandBody(
     isLocked: Boolean,
     nowMillis: Long,
     pillHeight: Dp,
+    centerHoleGap: Dp = 0.dp,
 ) {
     val scale = settings.scale.coerceIn(0.8f, 1.3f)
     val iconSize = (pillHeight.value * 0.60f).dp
     val accent = Color(item.accentColor)
+    val spacing = (7f * scale).dp
+    val shortTitleMax = if (centerHoleGap > 0.dp) 82.dp else 104.dp
+    val wideTitleMax = if (centerHoleGap > 0.dp) 96.dp else 128.dp
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy((8f * scale).dp),
-        modifier = Modifier.height(pillHeight),
-    ) {
-        when (item) {
-            is IslandItem.IdleItem -> when (settings.idleStyle) {
-                IdleStyle.MINIMAL_PILL -> {
-                    // 1:1 還原 iPhone Dynamic Island 待機膠囊比例：左側留純黑平衡、右側置入 iOS 綠點與藍寶石前鏡頭質感
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .width((98f * scale).dp)
-                            .padding(horizontal = (2f * scale).dp),
-                    ) {
-                        Spacer(Modifier.width((12f * scale).dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
-                        ) {
-                            IosIndicatorDot(
-                                color = if (isCharging) AppleGreen else Color(0xFF30D158),
-                                size = (5.5f * scale).dp,
-                                visible = true,
-                            )
-                            IosCameraLens(size = (11f * scale).dp)
-                        }
-                    }
+    when (item) {
+        is IslandItem.IdleItem -> when (settings.idleStyle) {
+            IdleStyle.MINIMAL_PILL -> {
+                // 1:1 還原 iPhone Dynamic Island 待機膠囊比例：中央完全保留純黑避開前鏡頭
+                CutoutAwareCompactRow(
+                    centerHoleGap = centerHoleGap,
+                    pillHeight = pillHeight,
+                    spacing = (6f * scale).dp,
+                    left = {
+                        Spacer(Modifier.width((18f * scale).dp))
+                    },
+                    right = {
+                        IosIndicatorDot(
+                            color = if (isCharging) AppleGreen else Color(0xFF30D158),
+                            size = (5.5f * scale).dp,
+                            visible = true,
+                        )
+                        IosCameraLens(size = (11f * scale).dp)
+                    },
+                )
+            }
+
+            IdleStyle.CLOCK_BATTERY -> {
+                val timeText = remember(nowMillis / 30_000L) {
+                    SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date(nowMillis))
                 }
+                val bPct = batteryPercent.coerceAtLeast(0)
+                CutoutAwareCompactRow(
+                    centerHoleGap = centerHoleGap,
+                    pillHeight = pillHeight,
+                    spacing = (6f * scale).dp,
+                    left = {
+                        Text(
+                            text = timeText,
+                            color = Color.White,
+                            fontSize = (12.5f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    },
+                    right = {
+                        CircularProgressRing(
+                            progress = bPct / 100f,
+                            color = if (isCharging) AppleGreen else if (bPct <= 20) AppleRed else Color.White,
+                            size = (15f * scale).dp,
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = if (batteryPercent >= 0) "$batteryPercent%" else "--",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = (11f * scale).sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        )
+                    },
+                )
+            }
 
-                IdleStyle.CLOCK_BATTERY -> {
-                    val timeText = remember(nowMillis / 30_000L) {
-                        SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date(nowMillis))
-                    }
-                    Text(
-                        text = timeText,
-                        color = Color.White,
-                        fontSize = (12.5f * scale).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                    )
-                    Spacer(Modifier.width((12f * scale).dp))
-                    val bPct = batteryPercent.coerceAtLeast(0)
-                    CircularProgressRing(
-                        progress = bPct / 100f,
-                        color = if (isCharging) AppleGreen else if (bPct <= 20) AppleRed else Color.White,
-                        size = (15f * scale).dp,
-                        strokeWidth = 2.dp,
-                    )
-                    Text(
-                        text = if (batteryPercent >= 0) "$batteryPercent%" else "--",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = (11f * scale).sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                    )
-                }
-
-                IdleStyle.SHORTCUTS_DOT -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.End,
-                        modifier = Modifier
-                            .width((94f * scale).dp)
-                            .padding(end = (2f * scale).dp),
-                    ) {
+            IdleStyle.SHORTCUTS_DOT -> {
+                CutoutAwareCompactRow(
+                    centerHoleGap = centerHoleGap,
+                    pillHeight = pillHeight,
+                    spacing = (6f * scale).dp,
+                    left = {
+                        Spacer(Modifier.width((16f * scale).dp))
+                    },
+                    right = {
                         if (isCharging) {
                             IosIndicatorDot(color = AppleGreen, size = (5.5f * scale).dp, visible = true)
-                            Spacer(Modifier.width((6f * scale).dp))
                         }
                         IosCameraLens(size = (11f * scale).dp)
-                    }
-                }
-            }
-
-            is IslandItem.MusicItem -> {
-                ArtworkAvatar(
-                    bitmap = item.media.art,
-                    fallbackIcon = item.media.appIcon,
-                    size = iconSize,
-                    cornerRadius = iconSize * 0.28f,
-                    rotating = settings.rotatingArtwork && item.media.isPlaying,
-                    accentColor = accent,
-                )
-                Text(
-                    text = item.media.title,
-                    color = Color.White,
-                    fontSize = (12f * scale).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 104.dp),
-                )
-                AppleWaveform(
-                    playing = item.media.isPlaying,
-                    accentColor = accent,
-                    multicolor = settings.multicolorVisualizer,
-                    scale = scale * 0.92f,
-                )
-            }
-
-            is IslandItem.TimerItem -> {
-                val progress = if (item.totalMs > 0L) {
-                    (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-                } else 0.7f
-                CircularProgressRing(
-                    progress = progress,
-                    color = AppleOrange,
-                    size = iconSize,
-                    strokeWidth = 2.4.dp,
-                )
-                Text(
-                    text = Format.durationWithHours(item.remainingMs),
-                    color = AppleOrange,
-                    fontSize = (13f * scale).sp,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                )
-            }
-
-            is IslandItem.CallItem -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .clip(CircleShape)
-                        .background(AppleGreen.copy(alpha = 0.22f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Call,
-                        contentDescription = "通話",
-                        tint = AppleGreen,
-                        modifier = Modifier.size(iconSize * 0.65f),
-                    )
-                }
-                Text(
-                    text = item.activity.title,
-                    color = Color.White,
-                    fontSize = (12.5f * scale).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 96.dp),
-                )
-                AppleWaveform(
-                    playing = true,
-                    accentColor = AppleGreen,
-                    multicolor = false,
-                    scale = scale * 0.78f,
-                )
-            }
-
-            is IslandItem.NavigationItem -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(iconSize)
-                        .clip(CircleShape)
-                        .background(AppleBlue.copy(alpha = 0.24f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Navigation,
-                        contentDescription = "導航",
-                        tint = AppleBlue,
-                        modifier = Modifier.size(iconSize * 0.65f),
-                    )
-                }
-                Text(
-                    text = item.activity.title,
-                    color = Color.White,
-                    fontSize = (12f * scale).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 128.dp),
-                )
-            }
-
-            is IslandItem.RecordingItem -> {
-                PulsingLiveDot(color = AppleRed, size = (7f * scale).dp, active = true)
-                val elapsed = (nowMillis - item.activity.baseTimeMillis).coerceAtLeast(0L)
-                Text(
-                    text = if (item.activity.usesChronometer) Format.durationWithHours(elapsed) else "REC",
-                    color = AppleRed,
-                    fontSize = (12.5f * scale).sp,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-                )
-            }
-
-            is IslandItem.DownloadItem -> {
-                val p = if (item.activity.progressMax > 0) {
-                    (item.activity.progress.toFloat() / item.activity.progressMax.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                NotificationAvatar(
-                    avatar = item.activity.appIcon,
-                    fallback = Icons.Filled.Download,
-                    size = iconSize,
-                    tint = accent,
-                )
-                Text(
-                    text = item.activity.title,
-                    color = Color.White,
-                    fontSize = (12f * scale).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 92.dp),
-                )
-                CircularProgressRing(
-                    progress = p,
-                    color = accent,
-                    size = (17f * scale).dp,
-                    strokeWidth = 2.2.dp,
-                    indeterminate = item.activity.progressIndeterminate || item.activity.progressMax <= 0,
-                )
-            }
-
-            is IslandItem.NotificationItem -> {
-                NotificationAvatar(
-                    avatar = if (isLocked && settings.redactOnLockscreen) {
-                        item.activity.appIcon
-                    } else {
-                        item.activity.largeIcon ?: item.activity.appIcon
                     },
-                    fallback = Icons.Filled.Notifications,
-                    size = iconSize,
-                    tint = accent,
-                )
-                Text(
-                    text = if (isLocked && settings.redactOnLockscreen) {
-                        item.activity.appLabel
-                    } else {
-                        item.activity.title.ifBlank { item.activity.appLabel }
-                    },
-                    color = Color.White,
-                    fontSize = (12.5f * scale).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 132.dp),
-                )
-                Box(
-                    Modifier
-                        .size((6f * scale).dp)
-                        .clip(CircleShape)
-                        .background(accent)
                 )
             }
-
-            is IslandItem.LiveOngoingItem -> {
-                NotificationAvatar(
-                    avatar = item.activity.largeIcon ?: item.activity.appIcon,
-                    fallback = Icons.Filled.NotificationsActive,
-                    size = iconSize,
-                    tint = accent,
-                )
-                Text(
-                    text = item.activity.title.ifBlank { item.activity.appLabel },
-                    color = Color.White,
-                    fontSize = (12f * scale).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 124.dp),
-                )
-                PulsingLiveDot(color = accent, size = (5.5f * scale).dp, active = true)
-            }
-
-            is IslandItem.SystemEventItem -> SystemEventCompact(item.event, scale)
         }
+
+        is IslandItem.MusicItem -> {
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    ArtworkAvatar(
+                        bitmap = item.media.art,
+                        fallbackIcon = item.media.appIcon,
+                        size = iconSize,
+                        cornerRadius = iconSize * 0.28f,
+                        rotating = settings.rotatingArtwork && item.media.isPlaying,
+                        accentColor = accent,
+                    )
+                    if (centerHoleGap <= 0.dp) {
+                        Text(
+                            text = item.media.title,
+                            color = Color.White,
+                            fontSize = (12f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = shortTitleMax),
+                        )
+                    }
+                },
+                right = {
+                    if (centerHoleGap > 0.dp) {
+                        Text(
+                            text = item.media.title,
+                            color = Color.White,
+                            fontSize = (11.5f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 72.dp),
+                        )
+                    }
+                    AppleWaveform(
+                        playing = item.media.isPlaying,
+                        accentColor = accent,
+                        multicolor = settings.multicolorVisualizer,
+                        scale = scale * 0.88f,
+                    )
+                },
+            )
+        }
+
+        is IslandItem.TimerItem -> {
+            val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.65f) else AppleOrange
+            val progress = when {
+                item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
+                !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
+                else -> 0.72f
+            }
+            val timeLabel = if (item.remainingMs == 0L && item.displayFallback.isNotBlank()) {
+                item.displayFallback
+            } else {
+                Format.durationWithHours(item.remainingMs)
+            }
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    CircularProgressRing(
+                        progress = progress,
+                        color = timerTint,
+                        size = iconSize,
+                        strokeWidth = 2.4.dp,
+                    )
+                    if (!item.isCountDown && centerHoleGap <= 0.dp) {
+                        Text(
+                            text = "碼錶",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = (11f * scale).sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                },
+                right = {
+                    Text(
+                        text = timeLabel,
+                        color = timerTint,
+                        fontSize = (12.5f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                },
+            )
+        }
+
+        is IslandItem.CallItem -> {
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .clip(CircleShape)
+                            .background(AppleGreen.copy(alpha = 0.22f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Call,
+                            contentDescription = "通話",
+                            tint = AppleGreen,
+                            modifier = Modifier.size(iconSize * 0.65f),
+                        )
+                    }
+                    Text(
+                        text = item.activity.title,
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = shortTitleMax),
+                    )
+                },
+                right = {
+                    AppleWaveform(
+                        playing = true,
+                        accentColor = AppleGreen,
+                        multicolor = false,
+                        scale = scale * 0.78f,
+                    )
+                },
+            )
+        }
+
+        is IslandItem.NavigationItem -> {
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .clip(CircleShape)
+                            .background(AppleBlue.copy(alpha = 0.24f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Navigation,
+                            contentDescription = "導航",
+                            tint = AppleBlue,
+                            modifier = Modifier.size(iconSize * 0.65f),
+                        )
+                    }
+                },
+                right = {
+                    Text(
+                        text = item.activity.title,
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = wideTitleMax),
+                    )
+                },
+            )
+        }
+
+        is IslandItem.RecordingItem -> {
+            val elapsed = (nowMillis - item.activity.baseTimeMillis).coerceAtLeast(0L)
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    PulsingLiveDot(color = AppleRed, size = (7f * scale).dp, active = true)
+                },
+                right = {
+                    Text(
+                        text = if (item.activity.usesChronometer) Format.durationWithHours(elapsed) else "REC",
+                        color = AppleRed,
+                        fontSize = (12.5f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                },
+            )
+        }
+
+        is IslandItem.DownloadItem -> {
+            val p = if (item.activity.progressMax > 0) {
+                (item.activity.progress.toFloat() / item.activity.progressMax.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    NotificationAvatar(
+                        avatar = item.activity.appIcon,
+                        fallback = Icons.Filled.Download,
+                        size = iconSize,
+                        tint = accent,
+                    )
+                    Text(
+                        text = item.activity.title,
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = shortTitleMax),
+                    )
+                },
+                right = {
+                    CircularProgressRing(
+                        progress = p,
+                        color = accent,
+                        size = (17f * scale).dp,
+                        strokeWidth = 2.2.dp,
+                        indeterminate = item.activity.progressIndeterminate || item.activity.progressMax <= 0,
+                    )
+                },
+            )
+        }
+
+        is IslandItem.NotificationItem -> {
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    NotificationAvatar(
+                        avatar = if (isLocked && settings.redactOnLockscreen) {
+                            item.activity.appIcon
+                        } else {
+                            item.activity.largeIcon ?: item.activity.appIcon
+                        },
+                        fallback = Icons.Filled.Notifications,
+                        size = iconSize,
+                        tint = accent,
+                    )
+                },
+                right = {
+                    Text(
+                        text = if (isLocked && settings.redactOnLockscreen) {
+                            item.activity.appLabel
+                        } else {
+                            item.activity.title.ifBlank { item.activity.appLabel }
+                        },
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = wideTitleMax),
+                    )
+                    Box(
+                        Modifier
+                            .size((6f * scale).dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                },
+            )
+        }
+
+        is IslandItem.LiveOngoingItem -> {
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    NotificationAvatar(
+                        avatar = item.activity.largeIcon ?: item.activity.appIcon,
+                        fallback = Icons.Filled.NotificationsActive,
+                        size = iconSize,
+                        tint = accent,
+                    )
+                },
+                right = {
+                    Text(
+                        text = item.activity.title.ifBlank { item.activity.appLabel },
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = wideTitleMax),
+                    )
+                    PulsingLiveDot(color = accent, size = (5.5f * scale).dp, active = true)
+                },
+            )
+        }
+
+        is IslandItem.SystemEventItem -> SystemEventCompact(item.event, scale, pillHeight, centerHoleGap)
     }
 }
 
 @Composable
-private fun SystemEventCompact(event: SystemEvent, scale: Float) {
+private fun SystemEventCompact(
+    event: SystemEvent,
+    scale: Float,
+    pillHeight: Dp,
+    centerHoleGap: Dp = 0.dp,
+) {
+    val spacing = (6f * scale).dp
     when (event) {
         is SystemEvent.Charging -> {
             val c = Color(event.accentArgb)
-            Text(
-                text = event.label,
-                color = Color.White,
-                fontSize = (12f * scale).sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "${event.percent}%",
-                color = c,
-                fontSize = (13f * scale).sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-            )
-            CircularProgressRing(
-                progress = event.percent / 100f,
-                color = c,
-                size = (18f * scale).dp,
-                strokeWidth = 2.4.dp,
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    Text(
+                        text = event.label,
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                right = {
+                    Text(
+                        text = "${event.percent}%",
+                        color = c,
+                        fontSize = (13f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    )
+                    CircularProgressRing(
+                        progress = event.percent / 100f,
+                        color = c,
+                        size = (18f * scale).dp,
+                        strokeWidth = 2.4.dp,
+                    )
+                },
             )
         }
 
         is SystemEvent.BluetoothAudio -> {
             val tint = if (event.connected) AppleBlue else Color(0xFF94A3B8)
-            Icon(
-                imageVector = if (event.connected) Icons.Filled.Headphones else Icons.Filled.BluetoothConnected,
-                contentDescription = "藍牙音訊",
-                tint = tint,
-                modifier = Modifier.size((18f * scale).dp),
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    Icon(
+                        imageVector = if (event.connected) Icons.Filled.Headphones else Icons.Filled.BluetoothConnected,
+                        contentDescription = "藍牙音訊",
+                        tint = tint,
+                        modifier = Modifier.size((18f * scale).dp),
+                    )
+                },
+                right = {
+                    Text(
+                        text = event.deviceName.ifBlank { if (event.connected) "已連線" else "已中斷" },
+                        color = Color.White,
+                        fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = if (centerHoleGap > 0.dp) 88.dp else 120.dp),
+                    )
+                    if (event.batteryPercent in 0..100) {
+                        CircularProgressRing(
+                            progress = event.batteryPercent / 100f,
+                            color = if (event.batteryPercent <= 20) AppleRed else AppleGreen,
+                            size = (17f * scale).dp,
+                            strokeWidth = 2.2.dp,
+                        )
+                    }
+                },
             )
-            Text(
-                text = event.deviceName.ifBlank { if (event.connected) "已連線" else "已中斷" },
-                color = Color.White,
-                fontSize = (12f * scale).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 120.dp),
-            )
-            if (event.batteryPercent in 0..100) {
-                CircularProgressRing(
-                    progress = event.batteryPercent / 100f,
-                    color = if (event.batteryPercent <= 20) AppleRed else AppleGreen,
-                    size = (17f * scale).dp,
-                    strokeWidth = 2.2.dp,
-                )
-            }
         }
 
         is SystemEvent.RingerMode -> {
@@ -941,31 +1186,49 @@ private fun SystemEventCompact(event: SystemEvent, scale: Float) {
                 RingerModeType.VIBRATE -> Triple(Icons.Filled.Vibration, "震動", AppleOrange)
                 RingerModeType.NORMAL -> Triple(Icons.Filled.NotificationsActive, "響鈴", AppleGreen)
             }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(color.copy(alpha = 0.22f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size((15f * scale).dp))
-            }
-            Text(
-                text = label,
-                color = color,
-                fontSize = (12.5f * scale).sp,
-                fontWeight = FontWeight.Bold,
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(color.copy(alpha = 0.22f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size((15f * scale).dp))
+                    }
+                },
+                right = {
+                    Text(
+                        text = label,
+                        color = color,
+                        fontSize = (12.5f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
             )
         }
 
         is SystemEvent.TimerDone -> {
-            PulsingLiveDot(color = AppleOrange, size = (6.5f * scale).dp, active = true)
-            Icon(Icons.Filled.Timer, contentDescription = "計時結束", tint = AppleOrange, modifier = Modifier.size((17f * scale).dp))
-            Text(
-                text = "${event.label}時間到",
-                color = Color.White,
-                fontSize = (12.5f * scale).sp,
-                fontWeight = FontWeight.Bold,
+            CutoutAwareCompactRow(
+                centerHoleGap = centerHoleGap,
+                pillHeight = pillHeight,
+                spacing = spacing,
+                left = {
+                    PulsingLiveDot(color = AppleOrange, size = (6.5f * scale).dp, active = true)
+                    Icon(Icons.Filled.Timer, contentDescription = "計時結束", tint = AppleOrange, modifier = Modifier.size((17f * scale).dp))
+                },
+                right = {
+                    Text(
+                        text = "${event.label}時間到",
+                        color = Color.White,
+                        fontSize = (12.5f * scale).sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
             )
         }
     }
@@ -1096,6 +1359,7 @@ private fun ExpandedIslandBody(
     nowMillis: Long,
     quickReplyKey: String?,
     flashlightOn: Boolean,
+    hasFlashlight: Boolean = true,
     onCollapse: () -> Unit,
     onOpenApp: (IslandItem) -> Unit,
     onPlayPause: () -> Unit,
@@ -1209,6 +1473,7 @@ private fun ExpandedIslandBody(
                 isCharging = isCharging,
                 nowMillis = nowMillis,
                 flashlightOn = flashlightOn,
+                hasFlashlight = hasFlashlight,
                 onLaunchPackage = onLaunchPackage,
                 onToggleFlashlight = onToggleFlashlight,
                 onQuickStartTimer = onQuickStartTimer,
@@ -1676,9 +1941,22 @@ private fun TimerExpanded(
     onTriggerAction: (NotificationActionItem) -> Unit,
     onOpenApp: () -> Unit,
 ) {
-    val progress = if (item.totalMs > 0L) {
-        (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-    } else 0.72f
+    val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.65f) else AppleOrange
+    val progress = when {
+        item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
+        !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
+        else -> 0.72f
+    }
+    val timeLabel = if (item.remainingMs == 0L && item.displayFallback.isNotBlank()) {
+        item.displayFallback
+    } else {
+        Format.durationWithHours(item.remainingMs)
+    }
+    val labelText = when {
+        item.isPaused -> "${item.label} · 已暫停"
+        !item.isCountDown && !item.label.contains("碼錶") && !item.label.contains("碼表") -> "${item.label} · 碼錶"
+        else -> item.label
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1690,27 +1968,27 @@ private fun TimerExpanded(
         Box(contentAlignment = Alignment.Center) {
             CircularProgressRing(
                 progress = progress,
-                color = AppleOrange,
+                color = timerTint,
                 size = 54.dp,
                 strokeWidth = 4.5.dp,
             )
             Icon(
                 imageVector = Icons.Filled.Timer,
                 contentDescription = null,
-                tint = AppleOrange,
+                tint = timerTint,
                 modifier = Modifier.size(22.dp),
             )
         }
         Column(Modifier.weight(1f)) {
             Text(
-                text = item.label,
+                text = labelText,
                 color = Color.White.copy(alpha = 0.65f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                text = Format.durationWithHours(item.remainingMs),
-                color = AppleOrange,
+                text = timeLabel,
+                color = timerTint,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
                 style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
@@ -2134,6 +2412,7 @@ private fun IdleHubExpanded(
     isCharging: Boolean,
     nowMillis: Long,
     flashlightOn: Boolean,
+    hasFlashlight: Boolean = true,
     onLaunchPackage: (String) -> Unit,
     onToggleFlashlight: () -> Unit,
     onQuickStartTimer: (Int) -> Unit,
@@ -2229,19 +2508,21 @@ private fun IdleHubExpanded(
         }
     }
 
-    // 快捷工具列：手電筒 / 5 分倒數 / 設定
+    // 快捷工具列：手電筒（僅有閃光燈裝置顯示） / 5 分倒數 / 設定
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        ActionPillButton(
-            text = if (flashlightOn) "關閉燈" else "手電筒",
-            icon = Icons.Filled.FlashlightOn,
-            background = if (flashlightOn) AppleOrange else Color.White.copy(alpha = 0.12f),
-            tint = if (flashlightOn) Color.Black else Color.White,
-            modifier = Modifier.weight(1f),
-            onClick = onToggleFlashlight,
-        )
+        if (hasFlashlight) {
+            ActionPillButton(
+                text = if (flashlightOn) "關閉燈" else "手電筒",
+                icon = Icons.Filled.FlashlightOn,
+                background = if (flashlightOn) AppleOrange else Color.White.copy(alpha = 0.12f),
+                tint = if (flashlightOn) Color.Black else Color.White,
+                modifier = Modifier.weight(1f),
+                onClick = onToggleFlashlight,
+            )
+        }
         ActionPillButton(
             text = "5 分計時",
             icon = Icons.Filled.Timer,

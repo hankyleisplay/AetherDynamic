@@ -149,4 +149,52 @@ class NotificationClassifierTest {
             NotificationClassifier.classifyKind("jp.naver.line.android", "msg", "小明", "嗨！", false, false, 0, false),
         )
     }
+
+    @Test
+    fun samsungClockRemoteViewsAndPausedTimersAreClassifiedProperly() {
+        // Samsung Clock RemoteViews-only notification must not be dropped as noise
+        assertFalse(
+            NotificationClassifier.isNoiseNotification(
+                packageName = "com.sec.android.app.clockpackage",
+                template = null,
+                isGroupSummary = false,
+                isOngoing = true,
+                title = "",
+                text = "",
+                subText = "",
+                hasProgress = false,
+                usesChronometer = false,
+                shortCriticalText = "",
+                hasRemoteViews = true,
+            )
+        )
+        // Paused stopwatch without ongoing/chronometer stays TIMER
+        assertEquals(
+            ActivityKind.TIMER,
+            NotificationClassifier.classifyKind(
+                packageName = "com.sec.android.app.clockpackage",
+                category = null,
+                title = "碼錶",
+                text = "00:18.4 已暫停",
+                isOngoing = false,
+                usesChronometer = false,
+                progressMax = 0,
+                progressIndeterminate = false,
+            )
+        )
+        // Upcoming alarm reminder must not hijack TIMER
+        assertEquals(
+            ActivityKind.NOTIFICATION,
+            NotificationClassifier.classifyKind(
+                packageName = "com.sec.android.app.clockpackage",
+                category = null,
+                title = "即將響起的鬧鐘",
+                text = "上午 07:30",
+                isOngoing = false,
+                usesChronometer = false,
+                progressMax = 0,
+                progressIndeterminate = false,
+            )
+        )
+    }
 }

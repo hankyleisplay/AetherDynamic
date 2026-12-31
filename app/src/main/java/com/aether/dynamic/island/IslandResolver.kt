@@ -30,6 +30,7 @@ sealed interface IslandItem {
         val isPaused: Boolean,
         val isCountDown: Boolean,
         val externalActivity: NotificationActivity? = null,
+        val displayFallback: String = "",
         override val accentColor: Int = 0xFFFF9F0A.toInt(),
     ) : IslandItem {
         override val kind: ActivityKind = ActivityKind.TIMER
@@ -190,21 +191,26 @@ object IslandResolver {
                 } else null
 
                 ActivityKind.TIMER -> if (settings.timerEnabled && settings.ongoingLiveActivitiesEnabled) {
-                    val elapsedOrRem = if (notif.usesChronometer && notif.baseTimeMillis > 0L) {
-                        if (notif.chronometerCountDown) {
+                    val isCountDown = notif.chronometerCountDown ||
+                        (!notif.isPaused && notif.usesChronometer && notif.baseTimeMillis > nowMillis + 1_500L)
+                    val elapsedOrRem = when {
+                        notif.isPaused -> notif.pausedDurationMs.coerceAtLeast(0L)
+                        notif.usesChronometer && notif.baseTimeMillis > 0L -> if (isCountDown) {
                             (notif.baseTimeMillis - nowMillis).coerceAtLeast(0L)
                         } else {
                             (nowMillis - notif.baseTimeMillis).coerceAtLeast(0L)
                         }
-                    } else 0L
+                        else -> notif.pausedDurationMs.coerceAtLeast(0L)
+                    }
                     IslandItem.TimerItem(
                         id = "notif:${notif.key}",
-                        label = notif.title.ifBlank { notif.appLabel },
+                        label = notif.title.ifBlank { if (isCountDown) "計時器" else "碼錶" },
                         remainingMs = elapsedOrRem,
                         totalMs = 0L,
-                        isPaused = false,
-                        isCountDown = notif.chronometerCountDown,
+                        isPaused = notif.isPaused,
+                        isCountDown = isCountDown,
                         externalActivity = notif,
+                        displayFallback = notif.displayTimeFallback,
                         accentColor = 0xFFFF9F0A.toInt(),
                     )
                 } else null

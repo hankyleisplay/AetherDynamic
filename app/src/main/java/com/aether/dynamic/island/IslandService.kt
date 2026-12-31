@@ -236,9 +236,9 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
 
     private fun refreshDeviceMetrics() {
         runCatching {
+            Prefs.restoreDeviceMetrics(this)
             val profile = DeviceCutoutDetector.detect(this)
-            IslandBus.setStatusBarHeightDp(profile.statusBarHeightDp)
-            IslandBus.setCutoutBottomDp(profile.cutoutBottomDp)
+            IslandBus.updateDeviceMetrics(profile, fromActivityWindow = false)
         }
     }
 
@@ -618,7 +618,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                         IslandBus.notifications.value.any {
                             it.kind == ActivityKind.CALL ||
                                 it.kind == ActivityKind.RECORDING ||
-                                (it.kind == ActivityKind.TIMER && it.usesChronometer)
+                                (it.kind == ActivityKind.TIMER && !it.isPaused)
                         }
                     )
                 delay(if (fastTick) 500L else 1_000L)
@@ -672,6 +672,20 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             } else {
                 service.mainHandler.post { service.syncOverlayOwnership() }
             }
+        }
+
+        /** 偵測裝置是否具備可用閃光燈 / 手電筒硬體 */
+        fun hasFlashlight(context: Context): Boolean {
+            if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) {
+                return false
+            }
+            return runCatching {
+                val cm = context.getSystemService(CameraManager::class.java) ?: return@runCatching true
+                cm.cameraIdList.any { id ->
+                    cm.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+            }.getOrDefault(true)
         }
 
         fun toggleFlashlight(context: Context) {

@@ -50,8 +50,8 @@ import kotlin.math.sin
 /** 依使用者選擇的物理曲線回傳 Apple 級彈簧動畫規格 */
 fun <T> islandSpringSpec(style: AnimationStyle): SpringSpec<T> = when (style) {
     AnimationStyle.IOS_SPRING -> spring(
-        dampingRatio = 0.74f,
-        stiffness = 360f,
+        dampingRatio = 0.66f,
+        stiffness = 250f,
     )
     AnimationStyle.ELASTIC_JELLY -> spring(
         dampingRatio = 0.56f,
@@ -62,6 +62,22 @@ fun <T> islandSpringSpec(style: AnimationStyle): SpringSpec<T> = when (style) {
         stiffness = 560f,
     )
 }
+
+/** 展開 / 收合非對稱彈簧：展開俐落帶Q彈，收回更柔和且具有明顯 Apple 回彈感 */
+fun <T> islandMorphSpringSpec(style: AnimationStyle, expanding: Boolean): SpringSpec<T> =
+    if (expanding) {
+        when (style) {
+            AnimationStyle.IOS_SPRING -> spring(dampingRatio = 0.66f, stiffness = 240f)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.52f, stiffness = 195f)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.80f, stiffness = 420f)
+        }
+    } else {
+        when (style) {
+            AnimationStyle.IOS_SPRING -> spring(dampingRatio = 0.58f, stiffness = 185f)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.48f, stiffness = 155f)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.72f, stiffness = 340f)
+        }
+    }
 
 /** 計算膠囊底色與邊框色彩組合 */
 data class IslandVisualPalette(
@@ -582,12 +598,13 @@ fun AppleContentTransition(
     contentKey: Any,
     animationStyle: AnimationStyle,
     modifier: Modifier = Modifier,
+    expanding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(1f) }
     LaunchedEffect(contentKey) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = islandSpringSpec(animationStyle))
+        progress.animateTo(1f, animationSpec = islandMorphSpringSpec(animationStyle, expanding = expanding))
     }
     val p = progress.value.coerceIn(0f, 1.05f)
     val blurDp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

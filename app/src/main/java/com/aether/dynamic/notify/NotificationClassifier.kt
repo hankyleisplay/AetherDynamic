@@ -124,6 +124,12 @@ object NotificationClassifier {
         }
     }
 
+    /** 判斷是否為時鐘 / 計時器 / 碼錶類套件 */
+    fun isClockOrTimerPackage(packageName: String): Boolean {
+        val pkg = packageName.lowercase()
+        return pkg.contains("clock") || pkg.contains("timer") || pkg.contains("stopwatch")
+    }
+
     /** 判斷是否為應忽略的雜訊通知（媒體通知、群組摘要、無內容、系統背景提醒等） */
     fun isNoiseNotification(
         packageName: String,
@@ -135,15 +141,18 @@ object NotificationClassifier {
         subText: String,
         hasProgress: Boolean,
         usesChronometer: Boolean,
+        shortCriticalText: String = "",
+        hasRemoteViews: Boolean = false,
     ): Boolean {
         if (isGroupSummary) return true
         // 媒體播放交由 MediaWatcher 專責讀取 MediaSession，避免出現兩張卡
         if (template != null && template in MEDIA_TEMPLATES) return true
         val hasContent = title.isNotBlank() || text.isNotBlank() || subText.isNotBlank() ||
-            hasProgress || usesChronometer
+            shortCriticalText.isNotBlank() || hasProgress || usesChronometer ||
+            (hasRemoteViews && isClockOrTimerPackage(packageName))
         if (!hasContent) return true
 
-        val combined = "$title $text $subText".lowercase()
+        val combined = "$title $text $subText $shortCriticalText".lowercase()
         if (isOngoing && packageName in SYSTEM_NOISE_PACKAGES) {
             // 保留系統中真正有意義的錄影 / 計時 / 進度通知，濾掉輸入法與 USB 雜訊
             if (!hasProgress && !usesChronometer && RECORDING_KEYWORDS.none { combined.contains(it) }) {
@@ -166,10 +175,11 @@ object NotificationClassifier {
         usesChronometer: Boolean,
         progressMax: Int,
         progressIndeterminate: Boolean,
+        shortCriticalText: String = "",
     ): ActivityKind {
         val cat = category?.lowercase().orEmpty()
         val pkg = packageName.lowercase()
-        val combined = "$title $text".lowercase()
+        val combined = "$title $text $shortCriticalText".lowercase()
 
         if (cat == CATEGORY_CALL || (isOngoing && CALL_KEYWORDS.any { combined.contains(it) })) {
             return ActivityKind.CALL
@@ -181,10 +191,18 @@ object NotificationClassifier {
         ) {
             return ActivityKind.NAVIGATION
         }
-        if (cat == CATEGORY_ALARM || cat == CATEGORY_STOPWATCH ||
-            ((pkg.contains("clock") || pkg.contains("timer") || pkg.contains("alarm")) &&
-                (usesChronometer || isOngoing)) ||
-            (usesChronometer && TIMER_KEYWORDS.any { combined.contains(it) })
+        val isUpcomingAlarmReminder = (combined.contains("即將響起") || combined.contains("upcoming alarm")) &&
+            !usesChronometer && !isOngoing
+        if (!isUpcomingAlarmReminder && (
+                cat == CATEGORY_ALARM || cat == CATEGORY_STOPWATCH ||
+                    ((isClockOrTimerPackage(pkg) || pkg.contains("alarm")) && (
+                        usesChronometer ||
+                            isOngoing ||
+                            TIMER_KEYWORDS.any { combined.contains(it) } ||
+                            TimerNotificationParser.parseDurationMs(combined) != null
+                        )) ||
+                    (usesChronometer && TIMER_KEYWORDS.any { combined.contains(it) })
+                )
         ) {
             return ActivityKind.TIMER
         }

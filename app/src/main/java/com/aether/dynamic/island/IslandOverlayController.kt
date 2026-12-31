@@ -124,6 +124,9 @@ class IslandOverlayController(
                     val isScreenInteractive by IslandBus.isScreenInteractive.collectAsState()
                     val statusBarHeightDp by IslandBus.statusBarHeightDp.collectAsState()
                     val cutoutBottomDp by IslandBus.cutoutBottomDp.collectAsState()
+                    val cutoutWidthDp by IslandBus.cutoutWidthDp.collectAsState()
+                    val cutoutPosition by IslandBus.cutoutPosition.collectAsState()
+                    val deviceHasFlashlight = remember(context) { IslandService.hasFlashlight(context) }
                     val now by nowMillisFlow.collectAsState()
                     val flashlightOn by flashlightFlow.collectAsState()
 
@@ -147,7 +150,7 @@ class IslandOverlayController(
                         (settings.hideInLandscape && isLandscape) ||
                         (isLocked && !settings.showOnLockscreen)
 
-                    // 固定全寬視窗，僅在必要時調整高度（隱藏與展開立即套用；收合等彈簧靜止 560ms 後縮小）
+                    // 固定全寬視窗，僅在必要時調整高度（收合時等待彈性動畫完全回彈靜止再縮窗）
                     LaunchedEffect(
                         effectiveExpanded,
                         displayState.secondary != null,
@@ -160,6 +163,7 @@ class IslandOverlayController(
                         settings.pillHeightDp,
                         settings.scale,
                         settings.fillStatusBarGap,
+                        settings.animationStyle,
                         statusBarHeightDp,
                     ) {
                         val wasExpanded = currentExpanded
@@ -175,7 +179,12 @@ class IslandOverlayController(
                             currentExpanded = true
                             applyLayout(settings)
                         } else if (wasExpanded) {
-                            delay(560)
+                            val collapseDelayMs = when (settings.animationStyle) {
+                                AnimationStyle.ELASTIC_JELLY -> 920L
+                                AnimationStyle.IOS_SPRING -> 760L
+                                AnimationStyle.SNAPPY -> 520L
+                            }
+                            delay(collapseDelayMs)
                             currentExpanded = false
                             applyLayout(settings)
                         } else {
@@ -187,7 +196,7 @@ class IslandOverlayController(
                     val horizontalOffsetPx = settings.horizontalOffsetDp * context.resources.displayMetrics.density
                     val animatedTopOffset by animateDpAsState(
                         targetValue = if (effectiveExpanded && settings.fillStatusBarGap) 0.dp else settings.topOffsetDp.dp,
-                        animationSpec = islandSpringSpec(settings.animationStyle),
+                        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = effectiveExpanded),
                         label = "overlayTopOffset",
                     )
 
@@ -224,6 +233,9 @@ class IslandOverlayController(
                                 horizontalOffsetPx = if (effectiveExpanded) 0f else horizontalOffsetPx,
                                 statusBarHeightDp = statusBarHeightDp,
                                 cutoutBottomDp = cutoutBottomDp,
+                                cutoutWidthDp = cutoutWidthDp,
+                                cutoutPosition = cutoutPosition,
+                                hasFlashlight = deviceHasFlashlight,
                                 onTapPrimary = {
                                     val primary = displayState.primary
                                     if (primary is IslandItem.NotificationItem) {

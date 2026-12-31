@@ -171,4 +171,47 @@ class DeviceCutoutDetectorTest {
         assertEquals(34, profile.recommendedPillHeightDp)
         assertEquals(1, profile.recommendedTopOffsetDp)
     }
+
+    @Test
+    fun samsungS25FeMatchesModelAndPreservesFallbackWidth() {
+        val withHw = DeviceCutoutDetector.computeProfile(
+            manufacturer = "samsung",
+            brand = "samsung",
+            model = "SM-S731B",
+            deviceCode = "r13s",
+            screenWidthPx = 1080,
+            screenHeightPx = 2340,
+            density = 2.8125f,
+            smallestScreenWidthDp = 384,
+            statusBarHeightDp = 38,
+            cutoutBounds = CutoutBoundsPx(
+                left = 504f,
+                top = 34f,
+                right = 576f,
+                bottom = 106f,
+                fromExactPath = true,
+            ),
+        )
+        assertEquals(DeviceFormFactor.PHONE, withHw.formFactor)
+        assertEquals(CutoutPosition.CENTER_PUNCH, withHw.cutoutPosition)
+        assertNotNull(withHw.matchedModelProfile)
+        assertTrue(withHw.cutoutWidthDp > 0)
+        assertTrue(withHw.cutoutBottomDp >= 30)
+
+        val fallback = DeviceCutoutDetector.computeProfile(
+            manufacturer = "samsung",
+            brand = "samsung",
+            model = "SM-S731B",
+            deviceCode = "r13s",
+            screenWidthPx = 1080,
+            screenHeightPx = 2340,
+            density = 2.8125f,
+            smallestScreenWidthDp = 384,
+            statusBarHeightDp = 38,
+            cutoutBounds = null,
+        )
+        assertEquals(CutoutPosition.CENTER_PUNCH, fallback.cutoutPosition)
+        assertEquals(24, fallback.cutoutWidthDp)
+        assertEquals(38, fallback.cutoutBottomDp)
+    }
 }
