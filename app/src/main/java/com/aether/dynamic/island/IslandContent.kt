@@ -76,6 +76,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,12 +105,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aether.dynamic.util.AppIconCache
@@ -126,6 +131,34 @@ private val AppleBlue = Color(0xFF0A84FF)
 private val AppleCyan = Color(0xFF22D3EE)
 
 private const val TABULAR_NUMS = "tnum"
+
+/**
+ * 動態島專屬中英數統一排版樣式：
+ * - 關閉 Android 預設 includeFontPadding，避免國字上下留白不均導致偏位
+ * - LineHeightStyle.Center + Trim.Both 讓中文與數字完美垂直置中
+ * - 明確覆蓋 lineHeight / letterSpacing，避免繼承 Material3 bodyLarge 造成字距過鬆
+ */
+@Suppress("DEPRECATION")
+private fun islandTextStyle(
+    fontSize: TextUnit,
+    fontWeight: FontWeight = FontWeight.Normal,
+    color: Color = Color.White,
+    lineHeightMultiplier: Float = 1.24f,
+    tabularNums: Boolean = false,
+    letterSpacing: TextUnit = 0.sp,
+): TextStyle = TextStyle(
+    color = color,
+    fontSize = fontSize,
+    fontWeight = fontWeight,
+    lineHeight = (fontSize.value * lineHeightMultiplier).sp,
+    letterSpacing = letterSpacing,
+    fontFeatureSettings = if (tabularNums) TABULAR_NUMS else null,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both,
+    ),
+)
 
 /**
  * Apple 級動態島膠囊主體：懸浮窗、無障礙覆蓋層與設定頁即時預覽沙盒共用同一份 UI。
@@ -316,6 +349,15 @@ fun IslandCapsule(
             (settings.edgeGlowEnabled && settings.themeStyle != IslandThemeStyle.APPLE_OLED)
         )
 
+    val baseDensity = LocalDensity.current
+    val clampedDensity = remember(baseDensity.density, baseDensity.fontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.12f),
+        )
+    }
+
+    CompositionLocalProvider(LocalDensity provides clampedDensity) {
     CenteredSplitIslandLayout(
         expanded = expanded,
         alignment = settings.alignment,
@@ -582,6 +624,7 @@ fun IslandCapsule(
             }
         } else null,
     )
+    }
 }
 
 /**
@@ -721,8 +764,8 @@ private fun CompactIslandBody(
     val iconSize = (pillHeight.value * 0.60f).dp
     val accent = Color(item.accentColor)
     val spacing = (7f * scale).dp
-    val shortTitleMax = if (centerHoleGap > 0.dp) 82.dp else 104.dp
-    val wideTitleMax = if (centerHoleGap > 0.dp) 96.dp else 128.dp
+    val shortTitleMax = if (centerHoleGap > 0.dp) 84.dp else 108.dp
+    val wideTitleMax = if (centerHoleGap > 0.dp) 100.dp else 132.dp
 
     when (item) {
         is IslandItem.IdleItem -> when (settings.idleStyle) {
@@ -758,10 +801,15 @@ private fun CompactIslandBody(
                     left = {
                         Text(
                             text = timeText,
-                            color = Color.White,
-                            fontSize = (12.5f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = islandTextStyle(
+                                fontSize = (13f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                lineHeightMultiplier = 1.15f,
+                                tabularNums = true,
+                            ),
                         )
                     },
                     right = {
@@ -773,10 +821,15 @@ private fun CompactIslandBody(
                         )
                         Text(
                             text = if (batteryPercent >= 0) "$batteryPercent%" else "--",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = (11f * scale).sp,
-                            fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = islandTextStyle(
+                                fontSize = (12.5f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.90f),
+                                lineHeightMultiplier = 1.15f,
+                                tabularNums = true,
+                            ),
                         )
                     },
                 )
@@ -817,11 +870,15 @@ private fun CompactIslandBody(
                     if (centerHoleGap <= 0.dp) {
                         Text(
                             text = item.media.title,
-                            color = Color.White,
-                            fontSize = (12f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
+                            style = islandTextStyle(
+                                fontSize = (12.5f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                lineHeightMultiplier = 1.18f,
+                            ),
                             modifier = Modifier.widthIn(max = shortTitleMax),
                         )
                     }
@@ -830,12 +887,16 @@ private fun CompactIslandBody(
                     if (centerHoleGap > 0.dp) {
                         Text(
                             text = item.media.title,
-                            color = Color.White,
-                            fontSize = (11.5f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 72.dp),
+                            style = islandTextStyle(
+                                fontSize = (12.5f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                lineHeightMultiplier = 1.18f,
+                            ),
+                            modifier = Modifier.widthIn(max = 84.dp),
                         )
                     }
                     AppleWaveform(
@@ -849,7 +910,7 @@ private fun CompactIslandBody(
         }
 
         is IslandItem.TimerItem -> {
-            val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.65f) else AppleOrange
+            val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
             val progress = when {
                 item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
                 !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
@@ -874,21 +935,30 @@ private fun CompactIslandBody(
                     if (!item.isCountDown && centerHoleGap <= 0.dp) {
                         Text(
                             text = "碼錶",
-                            color = Color.White.copy(alpha = 0.78f),
-                            fontSize = (11f * scale).sp,
-                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = islandTextStyle(
+                                fontSize = (12.5f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.88f),
+                                lineHeightMultiplier = 1.18f,
+                            ),
                         )
                     }
                 },
                 right = {
                     Text(
                         text = timeLabel,
-                        color = timerTint,
-                        fontSize = (12.5f * scale).sp,
-                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = timerTint,
+                            lineHeightMultiplier = 1.15f,
+                            tabularNums = true,
+                        ),
                     )
                 },
             )
@@ -916,11 +986,15 @@ private fun CompactIslandBody(
                     }
                     Text(
                         text = item.activity.title,
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                         modifier = Modifier.widthIn(max = shortTitleMax),
                     )
                 },
@@ -959,11 +1033,15 @@ private fun CompactIslandBody(
                 right = {
                     Text(
                         text = item.activity.title,
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                         modifier = Modifier.widthIn(max = wideTitleMax),
                     )
                 },
@@ -982,10 +1060,15 @@ private fun CompactIslandBody(
                 right = {
                     Text(
                         text = if (item.activity.usesChronometer) Format.durationWithHours(elapsed) else "REC",
-                        color = AppleRed,
-                        fontSize = (12.5f * scale).sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppleRed,
+                            lineHeightMultiplier = 1.15f,
+                            tabularNums = true,
+                        ),
                     )
                 },
             )
@@ -1008,11 +1091,15 @@ private fun CompactIslandBody(
                     )
                     Text(
                         text = item.activity.title,
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (12.5f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                         modifier = Modifier.widthIn(max = shortTitleMax),
                     )
                 },
@@ -1052,11 +1139,15 @@ private fun CompactIslandBody(
                         } else {
                             item.activity.title.ifBlank { item.activity.appLabel }
                         },
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                         modifier = Modifier.widthIn(max = wideTitleMax),
                     )
                     Box(
@@ -1085,11 +1176,15 @@ private fun CompactIslandBody(
                 right = {
                     Text(
                         text = item.activity.title.ifBlank { item.activity.appLabel },
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                         modifier = Modifier.widthIn(max = wideTitleMax),
                     )
                     PulsingLiveDot(color = accent, size = (5.5f * scale).dp, active = true)
@@ -1119,20 +1214,29 @@ private fun SystemEventCompact(
                 left = {
                     Text(
                         text = event.label,
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                     )
                 },
                 right = {
                     Text(
                         text = "${event.percent}%",
-                        color = c,
-                        fontSize = (13f * scale).sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c,
+                            lineHeightMultiplier = 1.15f,
+                            tabularNums = true,
+                        ),
                     )
                     CircularProgressRing(
                         progress = event.percent / 100f,
@@ -1161,12 +1265,16 @@ private fun SystemEventCompact(
                 right = {
                     Text(
                         text = event.deviceName.ifBlank { if (event.connected) "已連線" else "已中斷" },
-                        color = Color.White,
-                        fontSize = (12f * scale).sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = if (centerHoleGap > 0.dp) 88.dp else 120.dp),
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
+                        modifier = Modifier.widthIn(max = if (centerHoleGap > 0.dp) 96.dp else 124.dp),
                     )
                     if (event.batteryPercent in 0..100) {
                         CircularProgressRing(
@@ -1204,9 +1312,14 @@ private fun SystemEventCompact(
                 right = {
                     Text(
                         text = label,
-                        color = color,
-                        fontSize = (12.5f * scale).sp,
-                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = color,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                     )
                 },
             )
@@ -1224,9 +1337,14 @@ private fun SystemEventCompact(
                 right = {
                     Text(
                         text = "${event.label}時間到",
-                        color = Color.White,
-                        fontSize = (12.5f * scale).sp,
-                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = (13f * scale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.18f,
+                        ),
                     )
                 },
             )
@@ -1553,27 +1671,34 @@ private fun MusicExpanded(
             )
         }
         Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier
                 .weight(1f)
                 .clickable { onOpenApp() },
         ) {
             Text(
                 text = media.title.ifBlank { "未知歌曲" },
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
             )
-            Spacer(Modifier.height(2.dp))
             Text(
                 text = listOf(media.artist, media.appLabel)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
-                color = Color.White.copy(alpha = 0.62f),
-                fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White.copy(alpha = 0.68f),
+                    lineHeightMultiplier = 1.22f,
+                ),
             )
         }
         AppleWaveform(
@@ -1609,16 +1734,28 @@ private fun MusicExpanded(
             Row(Modifier.fillMaxWidth()) {
                 Text(
                     text = Format.durationWithHours(displayPosMs),
-                    color = Color.White.copy(alpha = 0.56f),
-                    fontSize = 11.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.66f),
+                        lineHeightMultiplier = 1.15f,
+                        tabularNums = true,
+                    ),
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = Format.remainingNegative(displayPosMs, media.durationMs),
-                    color = Color.White.copy(alpha = 0.56f),
-                    fontSize = 11.sp,
-                    style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.66f),
+                        lineHeightMultiplier = 1.15f,
+                        tabularNums = true,
+                    ),
                 )
             }
         }
@@ -1705,38 +1842,58 @@ private fun NotificationExpanded(
                 )
             }
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = if (redacted) activity.appLabel else activity.title.ifBlank { activity.appLabel },
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        lineHeightMultiplier = 1.24f,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = Format.relativeTime(activity.postedAtMillis, nowMillis),
-                    color = Color.White.copy(alpha = 0.45f),
-                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.56f),
+                        lineHeightMultiplier = 1.15f,
+                        tabularNums = true,
+                    ),
                 )
             }
             Text(
                 text = activity.appLabel,
-                color = accent.copy(alpha = 0.9f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = accent.copy(alpha = 0.92f),
+                    lineHeightMultiplier = 1.20f,
+                ),
             )
-            Spacer(Modifier.height(3.dp))
             Text(
                 text = if (redacted) "鎖定畫面已隱藏通知內容" else activity.text.ifBlank { "點擊開啟應用程式" },
-                color = Color.White.copy(alpha = 0.84f),
-                fontSize = 13.sp,
-                lineHeight = 17.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White.copy(alpha = 0.88f),
+                    lineHeightMultiplier = 1.42f,
+                ),
             )
         }
         SpringCircleButton(
@@ -1784,14 +1941,24 @@ private fun NotificationExpanded(
                 if (replyText.isEmpty()) {
                     Text(
                         text = replyAction.remoteInputLabel ?: "輸入回覆訊息…",
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 13.5.sp,
+                        maxLines = 1,
+                        style = islandTextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.48f),
+                            lineHeightMultiplier = 1.24f,
+                        ),
                     )
                 }
                 BasicTextField(
                     value = replyText,
                     onValueChange = { replyText = it },
-                    textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
+                    textStyle = islandTextStyle(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White,
+                        lineHeightMultiplier = 1.24f,
+                    ),
                     singleLine = true,
                     cursorBrush = SolidColor(AppleCyan),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -1867,14 +2034,20 @@ private fun CallExpanded(
             size = 50.dp,
             tint = AppleGreen,
         )
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = activity.title.ifBlank { "通話中" },
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
             )
             Text(
                 text = if (elapsedMs > 0L) {
@@ -1882,10 +2055,15 @@ private fun CallExpanded(
                 } else {
                     activity.text.ifBlank { activity.appLabel }
                 },
-                color = AppleGreen,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AppleGreen,
+                    lineHeightMultiplier = 1.20f,
+                    tabularNums = true,
+                ),
             )
         }
         val declineAction = activity.actions.firstOrNull {
@@ -1941,7 +2119,7 @@ private fun TimerExpanded(
     onTriggerAction: (NotificationActionItem) -> Unit,
     onOpenApp: () -> Unit,
 ) {
-    val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.65f) else AppleOrange
+    val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
     val progress = when {
         item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
         !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
@@ -1952,15 +2130,15 @@ private fun TimerExpanded(
     } else {
         Format.durationWithHours(item.remainingMs)
     }
-    val labelText = when {
-        item.isPaused -> "${item.label} · 已暫停"
-        !item.isCountDown && !item.label.contains("碼錶") && !item.label.contains("碼表") -> "${item.label} · 碼錶"
-        else -> item.label
+    val statusText = when {
+        item.isPaused -> "已暫停"
+        item.isCountDown -> "倒數計時中"
+        else -> "正計時中"
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { if (item.externalActivity != null) onOpenApp() },
@@ -1969,31 +2147,55 @@ private fun TimerExpanded(
             CircularProgressRing(
                 progress = progress,
                 color = timerTint,
-                size = 54.dp,
-                strokeWidth = 4.5.dp,
+                size = 48.dp,
+                strokeWidth = 4.dp,
             )
             Icon(
                 imageVector = Icons.Filled.Timer,
                 contentDescription = null,
                 tint = timerTint,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
-                text = labelText,
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                text = item.label.ifBlank { if (item.isCountDown) "計時器" else "碼錶" },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
             )
             Text(
-                text = timeLabel,
-                color = timerTint,
-                fontSize = 28.sp,
+                text = statusText,
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White.copy(alpha = 0.68f),
+                    lineHeightMultiplier = 1.20f,
+                ),
+            )
+        }
+        Text(
+            text = timeLabel,
+            maxLines = 1,
+            softWrap = false,
+            style = islandTextStyle(
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
-            )
-        }
+                color = timerTint,
+                lineHeightMultiplier = 1.15f,
+                tabularNums = true,
+            ),
+        )
     }
 
     if (item.externalActivity == null) {
@@ -2068,24 +2270,46 @@ private fun RecordingExpanded(
         ) {
             Icon(Icons.Filled.Mic, contentDescription = "錄製中", tint = AppleRed, modifier = Modifier.size(24.dp))
         }
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = activity.title.ifBlank { "錄製中" },
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
             )
             Text(
-                text = Format.durationWithHours(elapsedMs),
-                color = AppleRed,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                text = "錄製進行中",
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White.copy(alpha = 0.68f),
+                    lineHeightMultiplier = 1.20f,
+                ),
             )
         }
-        PulsingLiveDot(color = AppleRed, size = 9.dp, active = true)
+        Text(
+            text = Format.durationWithHours(elapsedMs),
+            maxLines = 1,
+            softWrap = false,
+            style = islandTextStyle(
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = AppleRed,
+                lineHeightMultiplier = 1.15f,
+                tabularNums = true,
+            ),
+        )
+        PulsingLiveDot(color = AppleRed, size = 8.dp, active = true)
     }
     if (activity.actions.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2128,32 +2352,47 @@ private fun DownloadExpanded(
             size = 40.dp,
             tint = accent,
         )
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = activity.title.ifBlank { "下載中" },
-                color = Color.White,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
             )
             if (activity.text.isNotBlank()) {
                 Text(
                     text = activity.text,
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.68f),
+                        lineHeightMultiplier = 1.20f,
+                    ),
                 )
             }
         }
         if (hasDeterminate) {
             Text(
                 text = "${(fraction * 100).toInt()}%",
-                color = accent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
             )
         }
     }
@@ -2215,28 +2454,43 @@ private fun LiveGenericExpanded(
             size = 44.dp,
             tint = badgeColor,
         )
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = label,
-                color = badgeColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeColor,
+                    lineHeightMultiplier = 1.18f,
+                ),
             )
             Text(
                 text = activity.title.ifBlank { activity.appLabel },
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.32f,
+                ),
             )
             if (activity.text.isNotBlank()) {
                 Text(
                     text = activity.text,
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 12.5.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.76f),
+                        lineHeightMultiplier = 1.40f,
+                    ),
                 )
             }
         }
@@ -2273,33 +2527,62 @@ private fun SystemEventExpanded(
             val c = Color(event.accentArgb)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     CircularProgressRing(
                         progress = event.percent / 100f,
                         color = c,
-                        size = 54.dp,
-                        strokeWidth = 5.dp,
+                        size = 48.dp,
+                        strokeWidth = 4.5.dp,
                     )
                     Icon(
                         imageVector = if (event.plugged) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd,
                         contentDescription = null,
                         tint = c,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(event.label, color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(
-                        text = "${event.percent}%",
-                        color = c,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                        text = event.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.24f,
+                        ),
+                    )
+                    Text(
+                        text = if (event.plugged) "電源已連接" else "使用電池中",
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.68f),
+                            lineHeightMultiplier = 1.20f,
+                        ),
                     )
                 }
+                Text(
+                    text = "${event.percent}%",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c,
+                        lineHeightMultiplier = 1.15f,
+                        tabularNums = true,
+                    ),
+                )
             }
         }
 
@@ -2307,35 +2590,50 @@ private fun SystemEventExpanded(
             val tint = if (event.connected) AppleBlue else Color(0xFF94A3B8)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(tint.copy(alpha = 0.22f)),
                 ) {
-                    Icon(Icons.Filled.Headphones, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Filled.Headphones, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
                 }
-                Column(Modifier.weight(1f)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(
                         text = if (event.connected) "已連線藍牙音訊" else "藍牙音訊已中斷",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.68f),
+                            lineHeightMultiplier = 1.20f,
+                        ),
                     )
                     Text(
                         text = event.deviceName,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.24f,
+                        ),
                     )
                 }
                 if (event.batteryPercent in 0..100) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         CircularProgressRing(
                             progress = event.batteryPercent / 100f,
                             color = if (event.batteryPercent <= 20) AppleRed else AppleGreen,
@@ -2344,9 +2642,15 @@ private fun SystemEventExpanded(
                         )
                         Text(
                             text = "${event.batteryPercent}%",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 10.sp,
-                            style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                            maxLines = 1,
+                            softWrap = false,
+                            style = islandTextStyle(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.86f),
+                                lineHeightMultiplier = 1.15f,
+                                tabularNums = true,
+                            ),
                         )
                     }
                 }
@@ -2373,9 +2677,27 @@ private fun SystemEventExpanded(
                 ) {
                     Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                 }
-                Column {
-                    Text(title, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(desc, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = title,
+                        maxLines = 1,
+                        style = islandTextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = color,
+                            lineHeightMultiplier = 1.24f,
+                        ),
+                    )
+                    Text(
+                        text = desc,
+                        maxLines = 1,
+                        style = islandTextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.72f),
+                            lineHeightMultiplier = 1.22f,
+                        ),
+                    )
                 }
             }
         }
@@ -2387,9 +2709,30 @@ private fun SystemEventExpanded(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 PulsingLiveDot(color = AppleOrange, size = 12.dp, active = true)
-                Column(Modifier.weight(1f)) {
-                    Text("${event.label}時間到！", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("點擊收合提示", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = "${event.label}時間到！",
+                        maxLines = 1,
+                        style = islandTextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            lineHeightMultiplier = 1.24f,
+                        ),
+                    )
+                    Text(
+                        text = "點擊收合提示",
+                        maxLines = 1,
+                        style = islandTextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.68f),
+                            lineHeightMultiplier = 1.20f,
+                        ),
+                    )
                 }
                 ActionPillButton(
                     text = "知道了",
@@ -2423,25 +2766,39 @@ private fun IdleHubExpanded(
         SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date(nowMillis))
     }
     val dateText = remember(nowMillis / 600_000L) {
-        SimpleDateFormat("M 月 d 日 EEEE", Locale.TAIWAN).format(Date(nowMillis))
+        SimpleDateFormat("M月d日 EEEE", Locale.TAIWAN).format(Date(nowMillis))
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = timeText,
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
             )
             Text(
                 text = dateText,
-                color = Color.White.copy(alpha = 0.58f),
-                fontSize = 12.sp,
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.78f),
+                    lineHeightMultiplier = 1.22f,
+                ),
             )
         }
         val bPct = batteryPercent.coerceAtLeast(0)
@@ -2461,10 +2818,15 @@ private fun IdleHubExpanded(
             )
             Text(
                 text = if (batteryPercent >= 0) "$batteryPercent%" else "--%",
-                color = Color.White,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = TABULAR_NUMS),
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
             )
         }
     }
@@ -2677,7 +3039,7 @@ private fun ActionPillButton(
     background: Color,
     tint: Color,
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+    padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -2709,11 +3071,15 @@ private fun ActionPillButton(
         }
         Text(
             text = text,
-            color = tint,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
+            style = islandTextStyle(
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+                lineHeightMultiplier = 1.18f,
+            ),
         )
     }
 }

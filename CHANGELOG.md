@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.5
+
+- 動態島中文排版精修：新增統一排版函式 `islandTextStyle`（關閉 `includeFontPadding`、置中裁剪行高、消除 Material3 `bodyLarge` 鬆散字距與偏位），並於 `IslandCapsule` 外層加入 `fontScale` 安全範圍保護（`0.95..1.12`）。
+- 收合膠囊全面平衡中文字與數字為 `12.5–13.sp` SemiBold（含 `softWrap = false`），展開卡片重構計時器／碼錶、充電、錄音與待機中樞排版比例，拉升中文說明字級並修正日期格式為 `M月d日 EEEE`。
+
 ## v0.2.4
 
 - 徹底避開前鏡頭挖孔遮擋（含 Galaxy S25 FE `SM-S731*` 與 `SM-S94`）：持久化硬體挖孔幾何資訊，收合膠囊改採雙翼對稱避孔排版（`CutoutAwareCompactRow`），展開卡片依挖孔底部精算安全上內距。
