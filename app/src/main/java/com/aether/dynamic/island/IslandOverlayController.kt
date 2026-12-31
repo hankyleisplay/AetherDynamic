@@ -1,6 +1,8 @@
 package com.aether.dynamic.island
 
 import android.app.Activity
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -13,6 +15,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,6 +79,7 @@ class IslandOverlayController(
     private var currentIsIdle = true
     private var currentQuickReplyOpen = false
     private var currentVisible = false
+    private var lastAppliedSignature: String = ""
 
     fun attach(): Boolean {
         if (isAttached) return true
@@ -132,7 +136,7 @@ class IslandOverlayController(
                     val shouldHide = !displayState.visible || (settings.hideInLandscape && isLandscape) ||
                         (isLocked && !settings.showOnLockscreen)
 
-                    // 更新視窗尺寸與焦點（展開立即放大；收合等動畫結束 380ms 後縮小）
+                    // 固定全寬視窗，僅在必要時調整高度（展開立即放大；收合等彈簧完全靜止 560ms 後縮小）
                     LaunchedEffect(
                         effectiveExpanded,
                         displayState.secondary != null,
@@ -141,7 +145,6 @@ class IslandOverlayController(
                         shouldHide,
                         settings.alignment,
                         settings.topOffsetDp,
-                        settings.horizontalOffsetDp,
                         settings.pillHeightDp,
                         settings.scale,
                     ) {
@@ -155,7 +158,7 @@ class IslandOverlayController(
                             currentExpanded = true
                             applyLayout(settings)
                         } else if (wasExpanded) {
-                            delay(380)
+                            delay(560)
                             currentExpanded = false
                             applyLayout(settings)
                         } else {
@@ -164,12 +167,10 @@ class IslandOverlayController(
                         }
                     }
 
+                    val horizontalOffsetPx = settings.horizontalOffsetDp * context.resources.displayMetrics.density
+
                     Box(
-                        contentAlignment = when (settings.alignment) {
-                            0 -> Alignment.TopStart
-                            2 -> Alignment.TopEnd
-                            else -> Alignment.TopCenter
-                        },
+                        contentAlignment = Alignment.TopCenter,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = 2.dp),
@@ -185,21 +186,37 @@ class IslandOverlayController(
                                 nowMillis = now,
                                 quickReplyKey = quickReplyKey,
                                 flashlightOn = flashlightOn,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalOffsetPx = if (effectiveExpanded) 0f else horizontalOffsetPx,
                                 onTapPrimary = {
-                                    if (settings.tapToExpand) {
+                                    val primary = displayState.primary
+                                    if (primary is IslandItem.NotificationItem) {
+                                        if (effectiveExpanded || settings.tapNotificationOpensApp) {
+                                            openItemApp(primary)
+                                            if (!primary.activity.isOngoing) {
+                                                IslandBus.dismissNotification(primary.activity.key)
+                                            }
+                                            collapseCurrent(displayState)
+                                        } else {
+                                            IslandBus.setExpanded(true)
+                                        }
+                                    } else if (settings.tapToExpand) {
                                         if (effectiveExpanded) {
                                             collapseCurrent(displayState)
                                         } else {
                                             IslandBus.setExpanded(true)
                                         }
                                     } else {
-                                        openItemApp(displayState.primary)
+                                        openItemApp(primary)
                                         collapseCurrent(displayState)
                                     }
                                 },
                                 onLongPressPrimary = {
-                                    if (settings.tapToExpand) {
-                                        openItemApp(displayState.primary)
+                                    val primary = displayState.primary
+                                    if (primary is IslandItem.NotificationItem && !effectiveExpanded && settings.tapNotificationOpensApp) {
+                                        IslandBus.setExpanded(true)
+                                    } else if (settings.tapToExpand) {
+                                        openItemApp(primary)
                                         collapseCurrent(displayState)
                                     } else {
                                         if (effectiveExpanded) collapseCurrent(displayState)
@@ -232,6 +249,9 @@ class IslandOverlayController(
                                 onCollapse = { collapseCurrent(displayState) },
                                 onOpenApp = { item ->
                                     openItemApp(item)
+                                    if (item is IslandItem.NotificationItem && !item.activity.isOngoing) {
+                                        IslandBus.dismissNotification(item.activity.key)
+                                    }
                                     collapseCurrent(displayState)
                                 },
                                 onPlayPause = { mediaProvider()?.playPause() },
@@ -245,7 +265,7 @@ class IslandOverlayController(
                                     collapseCurrent(displayState)
                                 },
                                 onTriggerAction = { activity, action ->
-                                    runCatching { action.pendingIntent?.send() }
+                                    action.pendingIntent?.let { sendPendingIntentSafely(it) }
                                     if (!activity.isOngoing) {
                                         IslandBus.dismissNotification(activity.key)
                                     }
@@ -296,6 +316,7 @@ class IslandOverlayController(
         )
         rootContainer = container
         overlayComposeView = composeView
+        lastAppliedSignature = ""
         return try {
             windowManager.addView(container, buildLayoutParams(IslandBus.settings.value))
             isAttached = true
@@ -321,6 +342,7 @@ class IslandOverlayController(
     fun detach() {
         val view = rootContainer ?: return
         isAttached = false
+        lastAppliedSignature = ""
         runCatching { overlayComposeView?.disposeComposition() }
         overlayComposeView = null
         runCatching { windowManager.removeView(view) }
@@ -333,6 +355,7 @@ class IslandOverlayController(
     }
 
     fun updateLayout() {
+        lastAppliedSignature = ""
         applyLayout(IslandBus.settings.value)
     }
 
@@ -347,53 +370,30 @@ class IslandOverlayController(
     private fun applyLayout(settings: IslandSettings) {
         val view = rootContainer ?: return
         if (!isAttached) return
+        val params = buildLayoutParams(settings)
+        val sig = "${params.height}|${params.flags}|${params.y}|$currentVisible"
         view.visibility = if (currentVisible) View.VISIBLE else View.GONE
+        if (sig == lastAppliedSignature) return
+        lastAppliedSignature = sig
         runCatching {
-            windowManager.updateViewLayout(view, buildLayoutParams(settings))
+            windowManager.updateViewLayout(view, params)
         }
     }
 
     private fun buildLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
         val metrics: DisplayMetrics = context.resources.displayMetrics
         val density = metrics.density
-        val screenWidthPx = metrics.widthPixels
-
-        val gravity = when (settings.alignment) {
-            0 -> Gravity.TOP or Gravity.START
-            2 -> Gravity.TOP or Gravity.END
-            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        }
 
         val scale = settings.scale.coerceIn(0.8f, 1.3f)
-        val widthDp: Int
-        val heightDp: Int
-        when {
-            currentExpanded && currentQuickReplyOpen -> {
-                widthDp = 396
-                heightDp = 356
-            }
-            currentExpanded -> {
-                widthDp = 396
-                heightDp = 304
-            }
-            currentHasSecondary -> {
-                widthDp = (312 * scale).toInt().coerceAtLeast(240)
-                heightDp = (settings.pillHeightDp * scale + 26).toInt().coerceAtLeast(56)
-            }
-            currentIsIdle -> {
-                widthDp = (176 * scale).toInt().coerceAtLeast(136)
-                heightDp = (settings.pillHeightDp * scale + 20).toInt().coerceAtLeast(50)
-            }
-            else -> {
-                widthDp = (264 * scale).toInt().coerceAtLeast(180)
-                heightDp = (settings.pillHeightDp * scale + 24).toInt().coerceAtLeast(54)
-            }
+        val heightDp = when {
+            currentExpanded && currentQuickReplyOpen -> 364
+            currentExpanded -> 312
+            currentHasSecondary -> (settings.pillHeightDp * scale + 24).toInt().coerceAtLeast(56)
+            currentIsIdle -> (settings.pillHeightDp * scale + 18).toInt().coerceAtLeast(48)
+            else -> (settings.pillHeightDp * scale + 22).toInt().coerceAtLeast(52)
         }
 
-        val windowWidthPx = minOf(
-            (widthDp * density).toInt(),
-            screenWidthPx - (12 * density).toInt(),
-        ).coerceAtLeast((136 * density).toInt())
+        // 視窗永遠維持 MATCH_PARENT 寬度，避免展開/收合切換寬度時 WindowManager 造成的向左抖動
         val windowHeightPx = (heightDp * density).toInt()
 
         var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -403,18 +403,18 @@ class IslandOverlayController(
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
 
-        val params = WindowManager.LayoutParams(
-            windowWidthPx,
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
             windowHeightPx,
             windowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            this.gravity = gravity
-            val baseX = if (settings.alignment == 1) 0 else (12 * density).toInt()
-            x = baseX + (settings.horizontalOffsetDp * density).toInt()
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
             y = (settings.topOffsetDp * density).toInt()
             if (currentQuickReplyOpen) {
+                @Suppress("DEPRECATION")
                 softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             }
             layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -423,7 +423,6 @@ class IslandOverlayController(
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        return params
     }
 
     private fun openItemApp(item: IslandItem) {
@@ -442,16 +441,27 @@ class IslandOverlayController(
     }
 
     private fun openNotificationIntent(activity: NotificationActivity) {
-        try {
-            val pi = activity.contentIntent
-            if (pi != null) {
-                pi.send()
-                return
-            }
-        } catch (_: Throwable) {
-            // PendingIntent 失效時改啟動 App
+        val pi = activity.contentIntent
+        if (pi != null && sendPendingIntentSafely(pi)) {
+            return
         }
         launchPackage(activity.packageName)
+    }
+
+    private fun sendPendingIntentSafely(pendingIntent: PendingIntent): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val opts = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                .toBundle()
+            pendingIntent.send(context, 0, null, null, null, null, opts)
+        } else {
+            pendingIntent.send()
+        }
+        true
+    } catch (_: Throwable) {
+        false
     }
 
     private fun launchPackage(packageName: String) {

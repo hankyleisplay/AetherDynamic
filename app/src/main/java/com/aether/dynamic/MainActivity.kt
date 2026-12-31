@@ -1135,7 +1135,10 @@ private fun BehaviorTab(
         Text("互動與系統", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
         GlassCard(title = "手勢與互動（dynamicSpot Pro）") {
-            ToggleRow("點擊展開 / 長按開啟 App", "關閉則互換為：點擊直接開 App、長按展開", settings.tapToExpand) {
+            ToggleRow("點擊通知直接開啟 App", "開啟時輕點通知膠囊立即跳轉來源 App，長按展開預覽", settings.tapNotificationOpensApp) {
+                onUpdateSettings { s -> s.copy(tapNotificationOpensApp = it) }
+            }
+            ToggleRow("點擊展開 / 長按開啟 App", "控制音樂、計時器等其他活動的點擊行為", settings.tapToExpand) {
                 onUpdateSettings { s -> s.copy(tapToExpand = it) }
             }
             ToggleRow("雙活動分裂氣泡（Two Popups）", "同時有多個活動時在右側分裂出衛星圓球", settings.twoPopupsEnabled) {

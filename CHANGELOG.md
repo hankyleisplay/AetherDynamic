@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.2
+
+- 消除收合展開後的向左抖動：懸浮視窗固定 `MATCH_PARENT` 寬度並以 `CenteredSplitIslandLayout` 鎖定主膠囊中心，`popScale` 改僅綁定 `primary.id`，收合延遲改為 `560ms` 並略過重複 `updateViewLayout`。
+- 展開卡片佔滿螢幕頂部寬度（左右各留 `8dp` 邊距、`38dp` 圓角、移除舊版窄版寬度上限）。
+- 點擊通知預設直接開啟來源 App（新增 `tapNotificationOpensApp` 設定，長按通知展開預覽；補齊 Android 14–16 `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` 並支援降級啟動）。
+- 重塑「動態彩光」為純黑 OLED 核心搭配柔和 5 色旋轉 `sweepGradient` 細光邊（`AppleAmbientAuraBorder`），並移除中央生硬色塊。
+- 1:1 還原 iOS 原生待機膠囊：`5.5dp` 緊緻呼吸綠點（`IosIndicatorDot`）搭配藍寶石鍍膜前鏡頭質感（`IosCameraLens`）。
+
 ## v0.2.1
 
 - 修復授權懸浮窗後點擊「啟動動態島」立即閃退（`ViewTreeLifecycleOwner not found from IslandTouchContainer`）：補齊視窗根容器的 `Lifecycle` / `ViewModelStore` / `SavedStateRegistry` Owner 綁定，並在 `detach()` 先 `disposeComposition()` 再移除視圖。

@@ -256,7 +256,16 @@ class MediaWatcher(private val context: Context) {
         try {
             val sessionActivity = controller.sessionActivity
             if (sessionActivity != null) {
-                sessionActivity.send()
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                        .toBundle()
+                    sessionActivity.send(context, 0, null, null, null, null, opts)
+                } else {
+                    sessionActivity.send()
+                }
                 return
             }
         } catch (_: Throwable) {

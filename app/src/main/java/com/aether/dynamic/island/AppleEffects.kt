@@ -77,43 +77,37 @@ fun resolveIslandPalette(
     glowPulse: Float,
 ): IslandVisualPalette = when (themeStyle) {
     IslandThemeStyle.APPLE_OLED -> {
-        val rimTopAlpha = if (edgeGlowEnabled) (0.28f + 0.16f * glowPulse) else 0.18f
-        val rimBottomAlpha = if (expanded) 0.12f else 0.08f
-        val rimAccent = if (edgeGlowEnabled) accentColor.copy(alpha = 0.30f * glowPulse) else Color.White.copy(alpha = 0.08f)
+        val rimAlpha = if (expanded) 0.14f else 0.08f
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
-                listOf(Color(0xFF000000), Color(0xFF020203))
+                listOf(Color(0xFF000000), Color(0xFF000000))
             ),
-            borderBrush = Brush.linearGradient(
+            borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = rimTopAlpha),
-                    rimAccent,
-                    Color.White.copy(alpha = rimBottomAlpha),
+                    Color.White.copy(alpha = rimAlpha),
+                    Color.White.copy(alpha = rimAlpha * 0.45f),
                 )
             ),
-            glowColor = if (edgeGlowEnabled) accentColor else Color.White,
+            glowColor = Color.Black,
             solidFallback = Color.Black,
         )
     }
 
     IslandThemeStyle.DYNAMIC_GLOW -> {
+        // 純黑 OLED 核心，移除生硬的中央色塊；僅在展開時於頂緣保留極淡微光折射
+        val topSheen = if (expanded) accentColor.copy(alpha = 0.075f) else Color.Black
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
-                listOf(
-                    Color(0xFF040507),
-                    accentColor.copy(alpha = if (expanded) 0.22f else 0.16f),
-                    Color(0xFF030406),
-                )
+                listOf(topSheen, Color(0xFF000000), Color(0xFF000000))
             ),
-            borderBrush = Brush.linearGradient(
+            borderBrush = Brush.verticalGradient(
                 listOf(
-                    accentColor.copy(alpha = 0.72f + 0.22f * glowPulse),
-                    Color.White.copy(alpha = 0.35f),
-                    accentColor.copy(alpha = 0.48f + 0.25f * glowPulse),
+                    Color.White.copy(alpha = if (expanded) 0.10f else 0.05f),
+                    Color.White.copy(alpha = 0.03f),
                 )
             ),
             glowColor = accentColor,
-            solidFallback = Color(0xFF050608),
+            solidFallback = Color.Black,
         )
     }
 
@@ -129,8 +123,8 @@ fun resolveIslandPalette(
             borderBrush = Brush.linearGradient(
                 listOf(
                     Color(0xCCE0F9FF),
-                    accentColor.copy(alpha = 0.42f + 0.22f * glowPulse),
-                    Color(0x994CC9F0),
+                    accentColor.copy(alpha = 0.36f + 0.18f * glowPulse),
+                    Color(0x884CC9F0),
                 )
             ),
             glowColor = accentColor,
@@ -196,60 +190,148 @@ fun MetaballBridgeCanvas(
 }
 
 /**
- * 動態邊緣微光掃描效果（Edge Glow LED 脈衝）。
+ * Apple Intelligence 風格流光環邊框：
+ * 使用柔和 5 色旋轉 sweepGradient 搭配極淡外暈與俐落細光線，維持純黑 OLED 高級感。
  */
 @Composable
-fun EdgeGlowHalo(
+fun AppleAmbientAuraBorder(
     color: Color,
     cornerRadius: Dp,
     enabled: Boolean,
-    intensity: Float = 0.45f,
+    intensity: Float = 0.7f,
     modifier: Modifier = Modifier,
 ) {
     if (!enabled) return
-    val transition = rememberInfiniteTransition(label = "edgeGlow")
+    val transition = rememberInfiniteTransition(label = "appleAura")
     val angle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            animation = tween(durationMillis = 6400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "glowAngle",
+        label = "auraAngle",
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val paletteColors = remember(color) {
+        val c1 = shiftHue(color, -28f)
+        val c2 = lerpColor(color, Color(0xFFFFD6F6), 0.38f)
+        val c3 = shiftHue(color, 34f)
+        val c4 = lerpColor(shiftHue(color, 72f), Color.White, 0.25f)
+        listOf(c1, c2, color, c3, c4, c1)
+    }
+    val safeRadius = cornerRadius.coerceAtLeast(0.dp)
+    val shape = RoundedCornerShape(safeRadius)
     Canvas(
-        modifier = modifier.clip(shape),
+        modifier = modifier
+            .clip(shape)
+            .graphicsLayer {
+                // 保持座標中心旋轉色環而不歪斜圓角框
+            },
     ) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
-        val rad = Math.toRadians(angle.toDouble())
         val cx = size.width / 2f
         val cy = size.height / 2f
-        val radius = maxOf(size.width, size.height) * 0.65f
-        val start = Offset(
-            cx + (cos(rad) * radius).toFloat(),
-            cy + (sin(rad) * radius).toFloat(),
+        val rad = Math.toRadians(angle.toDouble())
+        val dx = (cos(rad) * 14f).toFloat()
+        val dy = (sin(rad) * 14f).toFloat()
+        val cr = androidx.compose.ui.geometry.CornerRadius(safeRadius.toPx(), safeRadius.toPx())
+        val sweepBrush = Brush.sweepGradient(
+            colors = paletteColors,
+            center = Offset(cx + dx, cy + dy),
         )
-        val end = Offset(
-            cx - (cos(rad) * radius).toFloat(),
-            cy - (sin(rad) * radius).toFloat(),
-        )
+        // 外層柔暈
         drawRoundRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    color.copy(alpha = intensity * 0.9f),
-                    Color.Transparent,
-                    color.copy(alpha = intensity * 0.35f),
-                    Color.Transparent,
-                ),
-                start = start,
-                end = end,
+            brush = sweepBrush,
+            alpha = (0.20f * intensity).coerceIn(0f, 1f),
+            style = Stroke(width = 3.2.dp.toPx()),
+            cornerRadius = cr,
+        )
+        // 內層俐落細虹彩光邊
+        val hairlinePx = 1.25.dp.toPx()
+        val half = hairlinePx / 2f
+        drawRoundRect(
+            brush = sweepBrush,
+            alpha = (0.85f * intensity).coerceIn(0f, 1f),
+            topLeft = Offset(half, half),
+            size = Size((size.width - hairlinePx).coerceAtLeast(0f), (size.height - hairlinePx).coerceAtLeast(0f)),
+            style = Stroke(width = hairlinePx),
+            cornerRadius = cr,
+        )
+    }
+}
+
+/**
+ * 擬真 iPhone Dynamic Island TrueDepth 前鏡頭玻璃質感。
+ */
+@Composable
+fun IosCameraLens(
+    size: Dp = 11.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
+        val r = this.size.minDimension / 2f
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        // 深黑底圈
+        drawCircle(color = Color(0xFF06080E), radius = r, center = center)
+        // 內層藍寶石鍍膜微圈
+        drawCircle(
+            color = Color(0xFF0D1930),
+            radius = r * 0.78f,
+            center = center,
+            style = Stroke(width = (r * 0.24f).coerceAtLeast(0.8f)),
+        )
+        // 鏡頭中心深孔
+        drawCircle(color = Color(0xFF020408), radius = r * 0.48f, center = center)
+        // 左上角微小鏡面反光
+        drawCircle(
+            color = Color(0x664C78C8),
+            radius = r * 0.22f,
+            center = Offset(center.x - r * 0.26f, center.y - r * 0.26f),
+        )
+    }
+}
+
+/**
+ * 與 iOS Dynamic Island 一致的原生狀態指示燈：
+ * 精準 5.5dp 實心圓點、緊緻柔和 2dp 微暈、輕微呼吸透明度（無雷達擴散圈）。
+ */
+@Composable
+fun IosIndicatorDot(
+    color: Color,
+    size: Dp = 5.5.dp,
+    visible: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) return
+    val transition = rememberInfiniteTransition(label = "iosDotBreath")
+    val alpha by transition.animateFloat(
+        initialValue = 0.84f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "iosDotAlpha",
+    )
+    Canvas(modifier = modifier.size(size + 4.dp)) {
+        if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
+        val center = Offset(this.size.width / 2f, this.size.height / 2f)
+        val coreR = size.toPx() / 2f
+        val haloR = coreR + 2.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(color.copy(alpha = 0.42f * alpha), Color.Transparent),
+                center = center,
+                radius = haloR,
             ),
-            style = Stroke(width = 2.dp.toPx()),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(
-                cornerRadius.toPx(),
-                cornerRadius.toPx(),
-            ),
+            radius = haloR,
+            center = center,
+        )
+        drawCircle(
+            color = color.copy(alpha = alpha),
+            radius = coreR,
+            center = center,
         )
     }
 }

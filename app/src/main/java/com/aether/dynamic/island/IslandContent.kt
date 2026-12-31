@@ -98,6 +98,8 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -165,6 +167,7 @@ fun IslandCapsule(
     onQuickStartTimer: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    horizontalOffsetPx: Float = 0f,
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
@@ -202,18 +205,18 @@ fun IslandCapsule(
 
     // 圓角隨展開狀態平滑變化
     val cornerRadius by animateDpAsState(
-        targetValue = if (expanded) 34.dp else (pillHeight / 2f),
+        targetValue = if (expanded) 38.dp else (pillHeight / 2f),
         animationSpec = islandSpringSpec(settings.animationStyle),
         label = "islandCornerRadius",
     )
-    val shape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
+    val safeCornerRadius = cornerRadius.coerceAtLeast(0.dp)
+    val shape = RoundedCornerShape(safeCornerRadius)
 
-    // 活動切換 / 系統事件彈入的液態果凍彈跳
+    // 活動切換彈入（key 僅綁定 primary.id，收合展開時絕不觸發縮放抖動）
     val popScale = remember { Animatable(1f) }
-    val eventKey = "${primary.id}:${expanded}"
-    LaunchedEffect(eventKey) {
+    LaunchedEffect(primary.id) {
         if (!expanded && primary !is IslandItem.IdleItem) {
-            popScale.snapTo(0.86f)
+            popScale.snapTo(0.88f)
             popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle))
         }
     }
@@ -229,9 +232,13 @@ fun IslandCapsule(
     val splitGapPx = with(density) { splitGapDp.toPx() }
     val pillHeightPx = with(density) { pillHeight.toPx() }
 
-    // 手勢拖曳位移
+    // 手勢拖曳位移（展開/收合時歸零避免殘留偏移）
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(expanded) {
+        dragX = 0f
+        dragY = 0f
+    }
     val animatedDragX by animateFloatAsState(
         targetValue = dragX.coerceIn(-48f, 48f),
         animationSpec = islandSpringSpec(settings.animationStyle),
@@ -239,229 +246,316 @@ fun IslandCapsule(
     )
 
     val contentKey = "$expanded:${primary.id}:${quickReplyKey != null}"
+    val showAuraBorder = primary !is IslandItem.IdleItem && (
+        settings.themeStyle == IslandThemeStyle.DYNAMIC_GLOW ||
+            (settings.edgeGlowEnabled && settings.themeStyle != IslandThemeStyle.APPLE_OLED)
+        )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    CenteredSplitIslandLayout(
+        expanded = expanded,
+        alignment = settings.alignment,
         modifier = modifier
+            .fillMaxWidth()
             .graphicsLayer {
-                translationX = animatedDragX * 0.45f
+                translationX = horizontalOffsetPx + animatedDragX * 0.45f
             },
-    ) {
-        // ---------- 主膠囊 / 展開大卡 ----------
-        Box(
-            modifier = Modifier
-                .widthIn(
-                    min = if (expanded) 316.dp else (if (primary is IslandItem.IdleItem) 108.dp else 132.dp),
-                    max = if (expanded) 374.dp else (if (showSecondary) 220.dp else 284.dp),
-                )
-                .animateContentSize(
-                    animationSpec = islandSpringSpec(settings.animationStyle),
-                    alignment = Alignment.TopCenter,
-                )
-                .graphicsLayer {
-                    scaleX = 1f + (popScale.value - 1f) * 1.1f
-                    scaleY = 1f + (popScale.value - 1f) * 0.72f
-                    transformOrigin = TransformOrigin(0.5f, 0f)
-                }
-                .shadow(
-                    elevation = if (expanded) 22.dp else 10.dp,
-                    shape = shape,
-                    ambientColor = palette.glowColor.copy(alpha = if (expanded) 0.35f else 0.18f),
-                    spotColor = palette.glowColor.copy(alpha = if (expanded) 0.40f else 0.22f),
-                )
-                .clip(shape)
-                .background(palette.fillBrush)
-                .border(width = 0.85.dp, brush = palette.borderBrush, shape = shape)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {
-                        performHaptic(false)
-                        onTapPrimary()
-                    },
-                    onLongClick = {
-                        performHaptic(true)
-                        onLongPressPrimary()
-                    },
-                )
-                .pointerInput(expanded, displayState.allItems.size, primary.id, settings.swipeToDismiss) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val threshold = 64f
-                            when {
-                                dragX < -threshold -> {
-                                    performHaptic(false)
-                                    if (displayState.allItems.size > 1) {
-                                        onSwipeCycle(1)
-                                    } else if (settings.swipeToDismiss && primary is IslandItem.NotificationItem) {
-                                        onSwipeDismiss()
-                                    }
-                                }
-                                dragX > threshold -> {
-                                    performHaptic(false)
-                                    if (displayState.allItems.size > 1) {
-                                        onSwipeCycle(-1)
-                                    } else if (settings.swipeToDismiss && primary is IslandItem.NotificationItem) {
-                                        onSwipeDismiss()
-                                    }
-                                }
-                            }
-                            dragX = 0f
-                        },
-                        onDragCancel = { dragX = 0f },
-                        onHorizontalDrag = { _, dragAmount -> dragX += dragAmount },
-                    )
-                }
-                .pointerInput(expanded) {
+        mainContent = {
+            // ---------- 主膠囊 / 全寬展開大卡 ----------
+            Box(
+                modifier = (
                     if (expanded) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (dragY < -52f) {
-                                    performHaptic(false)
-                                    onCollapse()
-                                }
-                                dragY = 0f
-                            },
-                            onDragCancel = { dragY = 0f },
-                            onVerticalDrag = { _, dragAmount -> dragY += dragAmount },
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.widthIn(
+                            min = if (primary is IslandItem.IdleItem) (122f * scale).dp else 132.dp,
+                            max = if (showSecondary) 220.dp else 284.dp,
                         )
                     }
-                },
-        ) {
-            // 展開音樂卡：封面柔焦氛圍底圖
-            val musicArt = (primary as? IslandItem.MusicItem)?.media?.art
-                ?.takeIf { !it.isRecycled }
-            if (expanded && settings.albumArtBlurBg && musicArt != null) {
-                Image(
-                    painter = BitmapPainter(musicArt.asImageBitmap()),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            scaleX = 1.32f
-                            scaleY = 1.32f
-                            alpha = 0.56f
-                        }
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(32.dp)
-                            else Modifier
-                        ),
-                )
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.45f),
-                                    Color.Black.copy(alpha = 0.78f),
-                                )
-                            )
-                        )
-                )
-            }
-
-            // 邊緣掃描流光
-            if (settings.edgeGlowEnabled && primary !is IslandItem.IdleItem) {
-                EdgeGlowHalo(
-                    color = accent,
-                    cornerRadius = cornerRadius,
-                    enabled = true,
-                    intensity = if (expanded) 0.52f else 0.42f,
-                    modifier = Modifier.matchParentSize(),
-                )
-            }
-
-            // 內容區塊（附 Apple 柔焦過場）
-            AppleContentTransition(
-                contentKey = contentKey,
-                animationStyle = settings.animationStyle,
-                modifier = if (expanded) {
-                    Modifier.padding(horizontal = 18.dp, vertical = 15.dp)
-                } else {
-                    Modifier
-                        .height(pillHeight)
-                        .padding(horizontal = (12f * scale).dp)
-                },
-            ) {
-                if (expanded) {
-                    ExpandedIslandBody(
-                        displayState = displayState,
-                        settings = settings,
-                        batteryPercent = batteryPercent,
-                        isCharging = isCharging,
-                        isLocked = isLocked,
-                        nowMillis = nowMillis,
-                        quickReplyKey = quickReplyKey,
-                        flashlightOn = flashlightOn,
-                        onCollapse = onCollapse,
-                        onOpenApp = onOpenApp,
-                        onPlayPause = onPlayPause,
-                        onNext = onNext,
-                        onPrevious = onPrevious,
-                        onSeekTo = onSeekTo,
-                        onPauseResumeTimer = onPauseResumeTimer,
-                        onAddMinuteTimer = onAddMinuteTimer,
-                        onCancelTimer = onCancelTimer,
-                        onTriggerAction = onTriggerAction,
-                        onSendQuickReply = onSendQuickReply,
-                        onOpenQuickReply = onOpenQuickReply,
-                        onCloseQuickReply = onCloseQuickReply,
-                        onSwipeDismiss = onSwipeDismiss,
-                        onLaunchPackage = onLaunchPackage,
-                        onToggleFlashlight = onToggleFlashlight,
-                        onQuickStartTimer = onQuickStartTimer,
-                        onOpenSettings = onOpenSettings,
-                        onSelectIndex = { idx ->
-                            val delta = idx - displayState.selectedIndex
-                            if (delta != 0) onSwipeCycle(delta)
+                    )
+                    .animateContentSize(
+                        animationSpec = islandSpringSpec(settings.animationStyle),
+                        alignment = Alignment.TopCenter,
+                    )
+                    .graphicsLayer {
+                        scaleX = 1f + (popScale.value - 1f) * 0.85f
+                        scaleY = 1f + (popScale.value - 1f) * 0.60f
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    }
+                    .shadow(
+                        elevation = if (expanded) 20.dp else 8.dp,
+                        shape = shape,
+                        ambientColor = palette.glowColor.copy(alpha = if (expanded) 0.28f else 0.14f),
+                        spotColor = palette.glowColor.copy(alpha = if (expanded) 0.34f else 0.18f),
+                    )
+                    .clip(shape)
+                    .background(palette.fillBrush)
+                    .border(
+                        width = if (showAuraBorder) 0.dp else 0.75.dp,
+                        brush = palette.borderBrush,
+                        shape = shape,
+                    )
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            performHaptic(false)
+                            onTapPrimary()
+                        },
+                        onLongClick = {
+                            performHaptic(true)
+                            onLongPressPrimary()
                         },
                     )
-                } else {
-                    CompactIslandBody(
-                        item = primary,
+                    .pointerInput(expanded, displayState.allItems.size, primary.id, settings.swipeToDismiss) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                val threshold = 64f
+                                when {
+                                    dragX < -threshold -> {
+                                        performHaptic(false)
+                                        if (displayState.allItems.size > 1) {
+                                            onSwipeCycle(1)
+                                        } else if (settings.swipeToDismiss && primary is IslandItem.NotificationItem) {
+                                            onSwipeDismiss()
+                                        }
+                                    }
+                                    dragX > threshold -> {
+                                        performHaptic(false)
+                                        if (displayState.allItems.size > 1) {
+                                            onSwipeCycle(-1)
+                                        } else if (settings.swipeToDismiss && primary is IslandItem.NotificationItem) {
+                                            onSwipeDismiss()
+                                        }
+                                    }
+                                }
+                                dragX = 0f
+                            },
+                            onDragCancel = { dragX = 0f },
+                            onHorizontalDrag = { _, dragAmount -> dragX += dragAmount },
+                        )
+                    }
+                    .pointerInput(expanded) {
+                        if (expanded) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragY < -52f) {
+                                        performHaptic(false)
+                                        onCollapse()
+                                    }
+                                    dragY = 0f
+                                },
+                                onDragCancel = { dragY = 0f },
+                                onVerticalDrag = { _, dragAmount -> dragY += dragAmount },
+                            )
+                        }
+                    },
+            ) {
+                // 展開音樂卡：封面柔焦氛圍底圖
+                val musicArt = (primary as? IslandItem.MusicItem)?.media?.art
+                    ?.takeIf { !it.isRecycled }
+                if (expanded && settings.albumArtBlurBg && musicArt != null) {
+                    Image(
+                        painter = BitmapPainter(musicArt.asImageBitmap()),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                scaleX = 1.32f
+                                scaleY = 1.32f
+                                alpha = 0.54f
+                            }
+                            .then(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(32.dp)
+                                else Modifier
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.44f),
+                                        Color.Black.copy(alpha = 0.78f),
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                // Apple Intelligence 流光細環邊框（僅於動態彩光 / Aether 玻璃顯示，保持純黑 OLED 俐落純淨）
+                if (showAuraBorder) {
+                    AppleAmbientAuraBorder(
+                        color = accent,
+                        cornerRadius = safeCornerRadius,
+                        enabled = true,
+                        intensity = if (settings.themeStyle == IslandThemeStyle.DYNAMIC_GLOW) {
+                            if (expanded) 0.88f else 0.80f
+                        } else {
+                            if (expanded) 0.55f else 0.45f
+                        },
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+
+                // 內容區塊（附 Apple 柔焦過場）
+                AppleContentTransition(
+                    contentKey = contentKey,
+                    animationStyle = settings.animationStyle,
+                    modifier = if (expanded) {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    } else {
+                        Modifier
+                            .height(pillHeight)
+                            .padding(horizontal = (12f * scale).dp)
+                    },
+                ) {
+                    if (expanded) {
+                        ExpandedIslandBody(
+                            displayState = displayState,
+                            settings = settings,
+                            batteryPercent = batteryPercent,
+                            isCharging = isCharging,
+                            isLocked = isLocked,
+                            nowMillis = nowMillis,
+                            quickReplyKey = quickReplyKey,
+                            flashlightOn = flashlightOn,
+                            onCollapse = onCollapse,
+                            onOpenApp = onOpenApp,
+                            onPlayPause = onPlayPause,
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            onSeekTo = onSeekTo,
+                            onPauseResumeTimer = onPauseResumeTimer,
+                            onAddMinuteTimer = onAddMinuteTimer,
+                            onCancelTimer = onCancelTimer,
+                            onTriggerAction = onTriggerAction,
+                            onSendQuickReply = onSendQuickReply,
+                            onOpenQuickReply = onOpenQuickReply,
+                            onCloseQuickReply = onCloseQuickReply,
+                            onSwipeDismiss = onSwipeDismiss,
+                            onLaunchPackage = onLaunchPackage,
+                            onToggleFlashlight = onToggleFlashlight,
+                            onQuickStartTimer = onQuickStartTimer,
+                            onOpenSettings = onOpenSettings,
+                            onSelectIndex = { idx ->
+                                val delta = idx - displayState.selectedIndex
+                                if (delta != 0) onSwipeCycle(delta)
+                            },
+                        )
+                    } else {
+                        CompactIslandBody(
+                            item = primary,
+                            settings = settings,
+                            batteryPercent = batteryPercent,
+                            isCharging = isCharging,
+                            isLocked = isLocked,
+                            nowMillis = nowMillis,
+                            pillHeight = pillHeight,
+                        )
+                    }
+                }
+            }
+        },
+        secondaryContent = if (splitFraction > 0.02f && secondary != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.width(splitGapDp * splitFraction),
+                    ) {
+                        MetaballBridgeCanvas(
+                            splitFraction = splitFraction,
+                            gapPx = splitGapPx,
+                            heightPx = pillHeightPx,
+                            color = palette.solidFallback,
+                            borderColor = Color.White.copy(alpha = 0.2f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(pillHeight),
+                        )
+                    }
+                    SecondarySatelliteBubble(
+                        item = secondary,
+                        palette = palette,
+                        size = pillHeight,
                         settings = settings,
-                        batteryPercent = batteryPercent,
-                        isCharging = isCharging,
-                        isLocked = isLocked,
                         nowMillis = nowMillis,
-                        pillHeight = pillHeight,
+                        fraction = splitFraction,
+                        onClick = {
+                            performHaptic(false)
+                            onTapSecondary()
+                        },
                     )
                 }
             }
-        }
+        } else null,
+    )
+}
 
-        // ---------- 液態凹橋 + Apple 雙活動分裂右側衛星圓球 ----------
-        if (splitFraction > 0.02f && secondary != null) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.width(splitGapDp * splitFraction),
-            ) {
-                MetaballBridgeCanvas(
-                    splitFraction = splitFraction,
-                    gapPx = splitGapPx,
-                    heightPx = pillHeightPx,
-                    color = palette.solidFallback,
-                    borderColor = Color.White.copy(alpha = 0.2f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(pillHeight),
+/**
+ * 置中固定錨點排版：
+ * - 展開時：主卡填滿螢幕頂部寬度（左右各留 8dp 邊距）並嚴格置中。
+ * - 收合時：主膠囊始終錨定於水平正中央（對齊 1），即使右側分裂出衛星圓球也不會把主膠囊向左推擠。
+ */
+@Composable
+private fun CenteredSplitIslandLayout(
+    expanded: Boolean,
+    alignment: Int,
+    modifier: Modifier = Modifier,
+    mainContent: @Composable () -> Unit,
+    secondaryContent: (@Composable () -> Unit)?,
+) {
+    Layout(
+        content = {
+            Box { mainContent() }
+            if (secondaryContent != null) {
+                Box { secondaryContent() }
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val maxW = constraints.maxWidth
+        val sideMarginPx = 8.dp.roundToPx()
+        val usableW = (maxW - sideMarginPx * 2).coerceAtLeast(0)
+
+        if (expanded) {
+            val main = measurables[0].measure(
+                Constraints(minWidth = usableW, maxWidth = usableW)
+            )
+            val mainX = ((maxW - main.width) / 2).coerceAtLeast(0)
+            layout(maxW, main.height) {
+                main.placeRelative(mainX, 0)
+            }
+        } else {
+            val main = measurables[0].measure(
+                Constraints(minWidth = 0, maxWidth = usableW)
+            )
+            val secondary = measurables.getOrNull(1)?.measure(
+                Constraints(minWidth = 0, maxWidth = maxW)
+            )
+            val layoutH = maxOf(main.height, secondary?.height ?: 0)
+            val secW = secondary?.width ?: 0
+            val mainX = when (alignment) {
+                0 -> sideMarginPx
+                2 -> (maxW - sideMarginPx - main.width - secW).coerceAtLeast(sideMarginPx)
+                else -> ((maxW - main.width) / 2).coerceIn(
+                    sideMarginPx,
+                    (maxW - sideMarginPx - main.width).coerceAtLeast(sideMarginPx),
                 )
             }
-            SecondarySatelliteBubble(
-                item = secondary,
-                palette = palette,
-                size = pillHeight,
-                settings = settings,
-                nowMillis = nowMillis,
-                fraction = splitFraction,
-                onClick = {
-                    performHaptic(false)
-                    onTapSecondary()
-                },
-            )
+            layout(maxW, layoutH) {
+                main.placeRelative(mainX, (layoutH - main.height) / 2)
+                if (secondary != null) {
+                    val secX = (mainX + main.width).coerceAtMost(
+                        (maxW - secondary.width - 2.dp.roundToPx()).coerceAtLeast(0)
+                    )
+                    secondary.placeRelative(secX, (layoutH - secondary.height) / 2)
+                }
+            }
         }
     }
 }
@@ -492,20 +586,27 @@ private fun CompactIslandBody(
         when (item) {
             is IslandItem.IdleItem -> when (settings.idleStyle) {
                 IdleStyle.MINIMAL_PILL -> {
-                    Spacer(Modifier.width((20f * scale).dp))
-                    Box(
-                        Modifier
-                            .size((6f * scale).dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1A1D24))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    )
-                    Spacer(Modifier.width((28f * scale).dp))
-                    PulsingLiveDot(
-                        color = if (settings.themeStyle == IslandThemeStyle.AETHER_GLASS) AppleCyan else AppleGreen.copy(alpha = 0.72f),
-                        size = (4.5f * scale).dp,
-                        active = isCharging,
-                    )
+                    // 1:1 還原 iPhone Dynamic Island 待機膠囊比例：左側留純黑平衡、右側置入 iOS 綠點與藍寶石前鏡頭質感
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .width((98f * scale).dp)
+                            .padding(horizontal = (2f * scale).dp),
+                    ) {
+                        Spacer(Modifier.width((12f * scale).dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((6f * scale).dp),
+                        ) {
+                            IosIndicatorDot(
+                                color = if (isCharging) AppleGreen else Color(0xFF30D158),
+                                size = (5.5f * scale).dp,
+                                visible = true,
+                            )
+                            IosCameraLens(size = (11f * scale).dp)
+                        }
+                    }
                 }
 
                 IdleStyle.CLOCK_BATTERY -> {
@@ -537,14 +638,19 @@ private fun CompactIslandBody(
                 }
 
                 IdleStyle.SHORTCUTS_DOT -> {
-                    PulsingLiveDot(color = AppleCyan, size = (5.5f * scale).dp, active = true)
-                    Spacer(Modifier.width((24f * scale).dp))
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier.size((13f * scale).dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier
+                            .width((94f * scale).dp)
+                            .padding(end = (2f * scale).dp),
+                    ) {
+                        if (isCharging) {
+                            IosIndicatorDot(color = AppleGreen, size = (5.5f * scale).dp, visible = true)
+                            Spacer(Modifier.width((6f * scale).dp))
+                        }
+                        IosCameraLens(size = (11f * scale).dp)
+                    }
                 }
             }
 
@@ -985,7 +1091,7 @@ private fun ExpandedIslandBody(
     val item = displayState.primary
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.widthIn(min = 286.dp, max = 338.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         when (item) {
             is IslandItem.MusicItem -> MusicExpanded(

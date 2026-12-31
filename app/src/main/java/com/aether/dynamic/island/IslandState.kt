@@ -31,9 +31,9 @@ enum class PersistenceMode(val label: String) {
 
 /** 常駐待機膠囊樣式 */
 enum class IdleStyle(val label: String) {
-    MINIMAL_PILL("極簡黑膠囊"),
+    MINIMAL_PILL("iOS 原生指示燈"),
     CLOCK_BATTERY("時間與電量"),
-    SHORTCUTS_DOT("動態光點"),
+    SHORTCUTS_DOT("純黑極簡"),
 }
 
 /** 動態活動分類（決定優先順序與視覺樣式） */
@@ -87,6 +87,7 @@ data class IslandSettings(
     val notificationDurationSec: Int = 6,
     val autoCollapseSeconds: Int = 8,
     val tapToExpand: Boolean = true,
+    val tapNotificationOpensApp: Boolean = true,
     val swipeToDismiss: Boolean = true,
     val syncClearSystemNotification: Boolean = true,
     val touchOutsideToCollapse: Boolean = true,
@@ -150,6 +151,7 @@ object Prefs {
             notificationDurationSec = p.getInt("notificationDurationSec", 6).coerceIn(3, 30),
             autoCollapseSeconds = p.getInt("autoCollapseSeconds", 8).coerceIn(0, 30),
             tapToExpand = p.getBoolean("tapToExpand", true),
+            tapNotificationOpensApp = p.getBoolean("tapNotificationOpensApp", true),
             swipeToDismiss = p.getBoolean("swipeToDismiss", true),
             syncClearSystemNotification = p.getBoolean("syncClearSystemNotification", true),
             touchOutsideToCollapse = p.getBoolean("touchOutsideToCollapse", true),
@@ -197,6 +199,7 @@ object Prefs {
             .putInt("notificationDurationSec", s.notificationDurationSec)
             .putInt("autoCollapseSeconds", s.autoCollapseSeconds)
             .putBoolean("tapToExpand", s.tapToExpand)
+            .putBoolean("tapNotificationOpensApp", s.tapNotificationOpensApp)
             .putBoolean("swipeToDismiss", s.swipeToDismiss)
             .putBoolean("syncClearSystemNotification", s.syncClearSystemNotification)
             .putBoolean("touchOutsideToCollapse", s.touchOutsideToCollapse)
