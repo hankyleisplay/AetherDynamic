@@ -15,9 +15,16 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 開機後若使用者已啟用動態島，自動恢復膠囊 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- 計時器結束震動提醒 -->
+    <!-- 計時器結束與觸覺回饋震動提醒 -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 讀取通知 / 媒體來源 App 的名稱與圖示（GitHub 發布，不上架 Play） -->
+    <!-- 請求不受電池最佳化限制（選配，避免系統殺掉動態島服務） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 藍牙耳機連線 / 電量顯示（選配，Android 12+ 需動態授權 BLUETOOTH_CONNECT） -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 讀取所有 App 名稱與圖示以支援全 App 喚醒與快捷清單（GitHub 發布，不上架 Play） -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -51,10 +58,24 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="dynamic island overlay capsule showing music, notifications, charging and timer" />
+                android:value="dynamic island overlay capsule showing music, notifications, calls, live activities, charging and timer" />
         </service>
 
-        <!-- 通知監聽：通知彈出膠囊 + 取得 MediaSession 存取權 -->
+        <!-- 選配無障礙服務：僅用於狀態列與鎖定畫面之 TYPE_ACCESSIBILITY_OVERLAY 顯示 -->
+        <service
+            android:name=".island.IslandAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- 通知監聽：全 App 通知與即時動態 + MediaSession 存取權 -->
         <service
             android:name=".notify.DynamicNotificationListener"
             android:exported="true"

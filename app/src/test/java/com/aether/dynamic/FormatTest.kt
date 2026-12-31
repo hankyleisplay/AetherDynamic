@@ -17,6 +17,28 @@ class FormatTest {
     }
 
     @Test
+    fun durationWithHoursFormatsLongDurations() {
+        assertEquals("1:05", Format.durationWithHours(65_000))
+        assertEquals("1:01:05", Format.durationWithHours(3_665_000))
+        assertEquals("0:00", Format.durationWithHours(-100))
+    }
+
+    @Test
+    fun remainingNegativeFormatsElapsedTrack() {
+        assertEquals("-3:02", Format.remainingNegative(65_000, 247_000))
+        assertEquals("-0:00", Format.remainingNegative(300_000, 247_000))
+    }
+
+    @Test
+    fun relativeTimeFormatsChineseLabels() {
+        val now = 1_000_000L
+        assertEquals("剛剛", Format.relativeTime(now - 20_000L, now))
+        assertEquals("3 分鐘前", Format.relativeTime(now - 180_000L, now))
+        assertEquals("2 小時前", Format.relativeTime(now - 7_200_000L, now))
+        assertEquals("1 天前", Format.relativeTime(now - 90_000_000L, now))
+    }
+
+    @Test
     fun remainingNeverNegative() {
         assertEquals(5_000L, Format.remaining(10_000, 5_000))
         assertEquals(0L, Format.remaining(5_000, 10_000))

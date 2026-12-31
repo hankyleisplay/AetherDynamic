@@ -1,18 +1,23 @@
 package com.aether.dynamic.island
 
-import android.app.Notification
+import android.Manifest
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.PixelFormat
+import android.content.res.Configuration
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -21,48 +26,38 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.aether.dynamic.MainActivity
-import com.aether.dynamic.ui.AetherDynamicTheme
-import com.aether.dynamic.util.Format
+import com.aether.dynamic.notify.DynamicNotificationListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 
 /**
- * 頂部膠囊懸浮窗前景服務。
- * Compose overlay 需要 Lifecycle / ViewModelStore / SavedState 三個 Owner，
- * 由服務本身實作。
+ * 動態島主前景服務：
+ * - 管理系統廣播（充電/快充/低電量/充飽、藍牙音訊連線與電量、靜音/震動/響鈴切換、鎖屏與螢幕狀態）
+ * - 管理 MediaWatcher 即時媒體監控與自適應節流 Ticker
+ * - 若未啟用無障礙服務，負責掛載 `TYPE_APPLICATION_OVERLAY` 懸浮窗；
+ *   若已啟用 `IslandAccessibilityService`，自動讓出視窗層避免重複顯示。
  */
 class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -78,37 +73,31 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var tickJob: Job? = null
 
-    private lateinit var windowManager: WindowManager
-    private var composeView: ComposeView? = null
+    private var overlayController: IslandOverlayController? = null
     private lateinit var mediaWatcher: MediaWatcher
 
-    /** 每秒更新的時間戳，驅動計時器 / 事件過期重組 */
-    private var nowMillis by mutableLongStateOf(System.currentTimeMillis())
-
     private var lastPlugged: Boolean? = null
-    private var timerDoneFiredFor: Long = 0
+    private var lastBatteryPercent: Int = -1
+    private var lastRingerMode: Int? = null
+    private var timerDoneFiredFor: Long = 0L
+    private var expandedSinceMillis: Long = 0L
+    private var isScreenInteractive: Boolean = true
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                IslandBus.clearTransient()
-                IslandBus.setExpanded(false)
-                composeView?.visibility = View.INVISIBLE
-            } else {
-                refreshVisibility()
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    isScreenInteractive = false
+                    IslandBus.resetTransientAndSessionState()
+                    overlayController?.setVisible(false)
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    isScreenInteractive = true
+                    refreshVisibility()
+                    DynamicNotificationListener.syncActiveNotifications()
+                }
             }
         }
-    }
-
-    private fun refreshVisibility() {
-        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
-        val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
-        val visible = !locked && interactive
-        if (!visible) {
-            IslandBus.clearTransient()
-            IslandBus.setExpanded(false)
-        }
-        composeView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
     private val batteryReceiver = object : BroadcastReceiver() {
@@ -117,69 +106,122 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         }
     }
 
+    private val ringerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.RINGER_MODE_CHANGED_ACTION) {
+                handleRingerChange(intent)
+            }
+        }
+    }
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            handleBluetoothEvent(intent)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        serviceInstanceRef = WeakReference(this)
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
 
         IslandBus.updateSettings(Prefs.load(this))
-        mediaWatcher = MediaWatcher(this)
-        windowManager = getSystemService(WindowManager::class.java)
+        IslandBus.setLandscape(
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
 
+        mediaWatcher = MediaWatcher(this)
         startForegroundWithNotification()
-        registerBatteryReceiver()
-        showOverlay()
-        registerReceiver(screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        })
-        refreshVisibility()
-        startTicker()
+        registerSystemReceivers()
+        mediaWatcher.start()
 
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         IslandBus.setServiceRunning(true)
+
+        syncOverlayOwnership()
+        refreshVisibility()
+        DynamicNotificationListener.syncActiveNotifications()
+        startTicker()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // 設定可能在服務啟動前被改過，重新載入並套用位置
         IslandBus.updateSettings(Prefs.load(this))
-        applyWindowLayout()
+        syncOverlayOwnership()
+        overlayController?.updateLayout()
         return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        applyWindowLayout()
+        IslandBus.setLandscape(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        overlayController?.updateLayout()
     }
 
     override fun onDestroy() {
+        if (serviceInstanceRef?.get() === this) {
+            serviceInstanceRef = null
+        }
         IslandBus.setServiceRunning(false)
-        IslandBus.setExpanded(false)
-        IslandBus.clearTransient()
-        IslandBus.setMedia(null)
-        runCatching { unregisterReceiver(screenReceiver) }
+        if (!IslandBus.accessibilityActive.value) {
+            IslandBus.clearSensitiveOnStop()
+        } else {
+            IslandBus.resetTransientAndSessionState()
+        }
         tickJob?.cancel()
         scope.cancel()
-        try {
-            unregisterReceiver(batteryReceiver)
-        } catch (e: Exception) {
-            // 未註冊時忽略
-        }
-        composeView?.let { view ->
-            try {
-                windowManager.removeView(view)
-            } catch (e: Exception) {
-                // 已移除時忽略
-            }
-        }
-        composeView = null
+        mediaWatcher.stop()
+        runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(batteryReceiver) }
+        runCatching { unregisterReceiver(ringerReceiver) }
+        runCatching { unregisterReceiver(bluetoothReceiver) }
+        overlayController?.detach()
+        overlayController = null
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
         super.onDestroy()
+    }
+
+    private fun syncOverlayOwnership() {
+        if (IslandBus.accessibilityActive.value) {
+            overlayController?.detach()
+            overlayController = null
+            return
+        }
+        if (overlayController != null) return
+        if (!Settings.canDrawOverlays(this)) return
+
+        val controller = IslandOverlayController(
+            context = this,
+            lifecycleOwner = this,
+            viewModelStoreOwner = this,
+            savedStateRegistryOwner = this,
+            windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            nowMillisFlow = _sharedNowMillis.asStateFlow(),
+            flashlightFlow = _sharedFlashlightOn.asStateFlow(),
+            mediaProvider = { mediaWatcher },
+            onToggleFlashlight = { toggleFlashlight(this) },
+        )
+        if (controller.attach()) {
+            overlayController = controller
+        }
+    }
+
+    private fun refreshVisibility() {
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
+        isScreenInteractive = interactive
+        IslandBus.setKeyguardLocked(locked)
+
+        val settings = IslandBus.settings.value
+        val showOverlay = interactive && (!locked || settings.showOnLockscreen)
+        if (!interactive || (locked && !settings.showOnLockscreen)) {
+            IslandBus.resetTransientAndSessionState()
+        }
+        overlayController?.setVisible(showOverlay)
     }
 
     // ---------- 前景服務通知 ----------
@@ -192,7 +234,10 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                 channelId,
                 "動態島膠囊",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Aether Dynamic 膠囊常駐通知" }
+            ).apply {
+                description = "Aether Dynamic 膠囊常駐服務通知"
+                setShowBadge(false)
+            }
         )
 
         val openIntent = PendingIntent.getActivity(
@@ -203,10 +248,11 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         )
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Aether Dynamic 動態島運作中")
-            .setContentText("點此開啟設定")
+            .setContentTitle("Aether Dynamic 運作中")
+            .setContentText("點擊開啟動態島控制台")
             .setContentIntent(openIntent)
             .setOngoing(true)
+            .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
@@ -221,226 +267,41 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         }
     }
 
-    // ---------- 懸浮窗 ----------
+    // ---------- 廣播監聽 ----------
 
-    private fun showOverlay() {
-        if (!Settings.canDrawOverlays(this)) {
-            // 沒有懸浮窗權限就不要硬掛，設定頁會引導授權
-            stopSelf()
-            return
-        }
-        val view = ComposeView(this).apply {
-            setViewCompositionStrategy(
-                ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
-            )
-            setViewTreeLifecycleOwner(this@IslandService)
-            setViewTreeViewModelStoreOwner(this@IslandService)
-            setViewTreeSavedStateRegistryOwner(this@IslandService)
-            setContent {
-                AetherDynamicTheme {
-                    val settings by IslandBus.settings.collectAsState()
-                    val media by IslandBus.media.collectAsState()
-                    val transient by IslandBus.transient.collectAsState()
-                    val timer by IslandBus.timer.collectAsState()
-                    val battery by IslandBus.batteryPercent.collectAsState()
-                    val expanded by IslandBus.expanded.collectAsState()
-                    val now = nowMillis
-
-                    val mode = resolveMode(settings, media, transient, timer, now)
-                    // 視窗固定尺寸、膠囊在裡面動畫：展開先放大視窗再讓膠囊
-                    // spring 長大；收合等動畫跑完才縮小視窗，避免裁切。
-                    // 動畫期間視窗尺寸不變，不會每幀 resize 造成閃爍。
-                    LaunchedEffect(expanded) {
-                        if (expanded) {
-                            applyWindowLayout()
-                        } else {
-                            delay(420)
-                            applyWindowLayout()
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = when (settings.alignment) {
-                            0 -> Alignment.TopStart
-                            2 -> Alignment.TopEnd
-                            else -> Alignment.TopCenter
-                        },
-                    ) {
-                    IslandCapsule(
-                        mode = mode,
-                        expanded = expanded,
-                        scale = settings.scale,
-                        batteryPercent = battery,
-                        onToggleExpand = { IslandBus.toggleExpanded() },
-                        onNotificationClick = { event ->
-                            try {
-                                event.contentIntent?.send()
-                            } catch (e: Exception) {
-                                // 來源 App 已不存在時忽略
-                            }
-                            IslandBus.clearTransient()
-                        },
-                        onPlayPause = { mediaWatcher.playPause() },
-                        onNext = { mediaWatcher.next() },
-                        onPrevious = { mediaWatcher.previous() },
-                        onCancelTimer = {
-                            IslandBus.setTimer(TimerState())
-                            IslandBus.setExpanded(false)
-                        },
-                    )
-                    }
-                }
-            }
-        }
-        composeView = view
-        view.visibility = View.INVISIBLE
-        try {
-            windowManager.addView(view, buildLayoutParams(IslandBus.settings.value))
-        } catch (e: SecurityException) {
-            composeView = null
-            stopSelf()
-        } catch (e: WindowManager.BadTokenException) {
-            composeView = null
-            stopSelf()
-        }
-    }
-
-    private fun buildLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
-        val density = resources.displayMetrics.density
-        val gravity = when (settings.alignment) {
-            0 -> Gravity.TOP or Gravity.START
-            2 -> Gravity.TOP or Gravity.END
-            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        }
-        // 固定尺寸視窗（寬：展開卡上限 372dp + 邊距，螢幕較窄時縮到
-        // 螢幕寬 -16dp；高：收合 56dp / 展開 216dp，一次切換）：
-        // 膠囊在固定視窗內 spring 動畫縮放，視窗不跟著每幀 resize，
-        // 不閃爍、不裁切；收合態視窗矮，透明區擋觸控的範圍最小。
-        // 平板橫向時視窗置中，膠囊在視窗內置中。
-        val screenWidthPx = resources.displayMetrics.widthPixels
-        val windowWidthPx = minOf(
-            (388 * density).toInt(),
-            screenWidthPx - (16 * density).toInt(),
-        ).coerceAtLeast((200 * density).toInt())
-        val windowHeightPx = ((if (IslandBus.expanded.value) 216 else 56) * density).toInt()
-        return WindowManager.LayoutParams(
-            windowWidthPx,
-            windowHeightPx,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            this.gravity = gravity
-            x = if (settings.alignment == 1) 0 else (12 * density).toInt()
-            y = (settings.topOffsetDp * density).toInt()
-        }
-    }
-
-    private fun applyWindowLayout() {
-        val view = composeView ?: return
-        try {
-            windowManager.updateViewLayout(view, buildLayoutParams(IslandBus.settings.value))
-        } catch (e: Exception) {
-            // 視窗尚未掛上時忽略
-        }
-    }
-
-    /** 膠囊顯示優先序：短暫事件 > 計時器 > 音樂 > 待機 */
-    private fun resolveMode(
-        settings: IslandSettings,
-        media: MediaState?,
-        transient: TransientEvent?,
-        timer: TimerState,
-        now: Long,
-    ): CapsuleMode {
-        if (transient != null && now < transient.expiresAtMillis) {
-            val allowed = when (transient) {
-                is TransientEvent.Notification -> settings.notificationsEnabled
-                is TransientEvent.Charging -> settings.chargingEnabled
-                is TransientEvent.TimerDone -> settings.timerEnabled
-            }
-            if (allowed) return CapsuleMode.Transient(transient)
-        }
-        if (settings.timerEnabled && timer.endAtMillis > now) {
-            return CapsuleMode.Timer(
-                remainingMs = Format.remaining(timer.endAtMillis, now),
-                totalMs = timer.totalMs,
-            )
-        }
-        if (settings.musicEnabled && media != null) {
-            return CapsuleMode.Music(media)
-        }
-        return CapsuleMode.Idle
-    }
-
-    // ---------- 每秒滴答：媒體輪詢、計時器、事件過期 ----------
-
-    private fun startTicker() {
-        tickJob = scope.launch {
-            while (isActive) {
-                nowMillis = System.currentTimeMillis()
-                if (!Settings.canDrawOverlays(this@IslandService)) {
-                    stopSelf()
-                    break
-                }
-                refreshVisibility()
-                val settings = IslandBus.settings.value
-
-                if (settings.musicEnabled) {
-                    mediaWatcher.poll()
-                } else if (IslandBus.media.value != null) {
-                    IslandBus.setMedia(null)
-                }
-
-                // 短暫事件過期自動收回
-                val transient = IslandBus.transient.value
-                if (transient != null && nowMillis >= transient.expiresAtMillis) {
-                    IslandBus.clearTransient()
-                }
-
-                // 計時器結束：彈出「時間到」+ 震動
-                val timer = IslandBus.timer.value
-                if (timer.endAtMillis in 1..nowMillis &&
-                    timerDoneFiredFor != timer.endAtMillis
-                ) {
-                    timerDoneFiredFor = timer.endAtMillis
-                    IslandBus.setTimer(TimerState())
-                    IslandBus.postTransient(
-                        TransientEvent.TimerDone(nowMillis + 6_000)
-                    )
-                    vibrate()
-                }
-
-                delay(1_000)
-            }
-        }
-    }
-
-    private fun vibrate() {
-        try {
-            val vibrator: Vibrator? =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    getSystemService(VibratorManager::class.java)?.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    getSystemService(Vibrator::class.java)
-                }
-            vibrator?.vibrate(
-                VibrationEffect.createWaveform(longArrayOf(0, 200, 100, 200), -1)
-            )
-        } catch (e: Exception) {
-            // 無震動馬達時忽略
-        }
-    }
-
-    // ---------- 充電狀態 ----------
-
-    private fun registerBatteryReceiver() {
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_BATTERY_CHANGED)
-        }
-        registerReceiver(batteryReceiver, filter)
+    private fun registerSystemReceivers() {
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        ContextCompat.registerReceiver(
+            this,
+            batteryReceiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        ContextCompat.registerReceiver(
+            this,
+            ringerReceiver,
+            IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        ContextCompat.registerReceiver(
+            this,
+            bluetoothReceiver,
+            IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(ACTION_BT_BATTERY_CHANGED)
+            },
+            ContextCompat.RECEIVER_EXPORTED,
+        )
     }
 
     private fun handleBatteryIntent(intent: Intent) {
@@ -452,41 +313,261 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val pluggedStatus = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
         if (pluggedStatus < 0) return
         val plugged = pluggedStatus != 0
+        IslandBus.setCharging(plugged)
 
-        val previous = lastPlugged
-        lastPlugged = plugged
-        // 只有插拔狀態真的改變（且不是第一次收到）才彈膠囊
-        if (ChargingTransition.changed(previous, plugged) &&
-            IslandBus.settings.value.chargingEnabled && percent >= 0 &&
-            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
-        ) {
-            IslandBus.postTransient(
-                TransientEvent.Charging(
-                    percent = percent,
-                    plugged = plugged,
-                    expiresAtMillis = System.currentTimeMillis() + 4_000,
-                )
-            )
+        val isWireless = pluggedStatus == BatteryManager.BATTERY_PLUGGED_WIRELESS
+        val isAc = pluggedStatus == BatteryManager.BATTERY_PLUGGED_AC
+        val chargeLabel = when {
+            !plugged -> "已拔除充電"
+            isWireless -> "無線充電中"
+            isAc -> "快速充電中"
+            else -> "充電中"
         }
+
+        val previousPlugged = lastPlugged
+        val prevPercent = lastBatteryPercent
+        lastPlugged = plugged
+        if (percent >= 0) lastBatteryPercent = percent
+
+        val settings = IslandBus.settings.value
+        val allowPost = settings.chargingEnabled && percent >= 0 &&
+            (settings.showOnLockscreen || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false)
+
+        if (!allowPost) return
+
+        val now = System.currentTimeMillis()
+        when {
+            ChargingTransition.changed(previousPlugged, plugged) -> {
+                IslandBus.postSystemEvent(
+                    SystemEvent.Charging(
+                        percent = percent,
+                        plugged = plugged,
+                        label = chargeLabel,
+                        accentArgb = if (plugged) 0xFF30D158.toInt() else 0xFFA5B8C9.toInt(),
+                        expiresAtMillis = now + 4_200L,
+                    )
+                )
+                if (settings.hapticFeedback && plugged) vibrateShort()
+            }
+            plugged && prevPercent in 0..99 && percent == 100 -> {
+                IslandBus.postSystemEvent(
+                    SystemEvent.Charging(
+                        percent = 100,
+                        plugged = true,
+                        label = "電量已充飽",
+                        accentArgb = 0xFF30D158.toInt(),
+                        expiresAtMillis = now + 4_500L,
+                    )
+                )
+            }
+            !plugged && prevPercent > 15 && percent in 1..15 -> {
+                IslandBus.postSystemEvent(
+                    SystemEvent.Charging(
+                        percent = percent,
+                        plugged = false,
+                        label = "電量偏低",
+                        accentArgb = 0xFFFF453A.toInt(),
+                        expiresAtMillis = now + 5_000L,
+                    )
+                )
+            }
+        }
+    }
+
+    private fun handleRingerChange(intent: Intent) {
+        val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+        if (mode < 0) return
+        val prev = lastRingerMode
+        lastRingerMode = mode
+        // 略過註冊後第一次 sticky 廣播
+        if (prev == null || prev == mode) return
+        if (!IslandBus.settings.value.ringerEventsEnabled) return
+
+        val ringerType = when (mode) {
+            AudioManager.RINGER_MODE_SILENT -> RingerModeType.SILENT
+            AudioManager.RINGER_MODE_VIBRATE -> RingerModeType.VIBRATE
+            else -> RingerModeType.NORMAL
+        }
+        IslandBus.postSystemEvent(
+            SystemEvent.RingerMode(
+                mode = ringerType,
+                expiresAtMillis = System.currentTimeMillis() + 3_000L,
+            )
+        )
+        if (IslandBus.settings.value.hapticFeedback) vibrateShort()
+    }
+
+    private fun handleBluetoothEvent(intent: Intent) {
+        if (!IslandBus.settings.value.bluetoothEventsEnabled) return
+        val hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasBtPerm) return
+
+        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+        if (device == null) return
+
+        val name = runCatching { device.name }.getOrNull().orEmpty().ifBlank { "藍牙裝置" }
+        val battery = when (intent.action) {
+            ACTION_BT_BATTERY_CHANGED -> intent.getIntExtra(EXTRA_BT_BATTERY_LEVEL, -1)
+            else -> -1
+        }
+        val connected = intent.action != BluetoothDevice.ACTION_ACL_DISCONNECTED
+        IslandBus.postSystemEvent(
+            SystemEvent.BluetoothAudio(
+                deviceName = name,
+                connected = connected,
+                batteryPercent = battery,
+                expiresAtMillis = System.currentTimeMillis() + 4_500L,
+            )
+        )
+    }
+
+    // ---------- 自適應節流 Ticker ----------
+
+    private fun startTicker() {
+        tickJob = scope.launch {
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                _sharedNowMillis.value = now
+
+                if (!Settings.canDrawOverlays(this@IslandService) && !IslandBus.accessibilityActive.value) {
+                    stopSelf()
+                    break
+                }
+
+                if (isScreenInteractive) {
+                    refreshVisibility()
+                    val settings = IslandBus.settings.value
+
+                    if (settings.musicEnabled) {
+                        mediaWatcher.poll()
+                    } else if (IslandBus.media.value != null) {
+                        IslandBus.setMedia(null)
+                    }
+
+                    // 清除過期的系統短暫事件
+                    val sys = IslandBus.systemEvent.value
+                    if (sys != null && now >= sys.expiresAtMillis) {
+                        IslandBus.clearSystemEvent()
+                    }
+
+                    // 展開逾時自動收合（Quick Reply 輸入中暫停計時）
+                    val isExp = IslandBus.expanded.value
+                    if (isExp && IslandBus.quickReplyKey.value == null && settings.autoCollapseSeconds > 0) {
+                        if (expandedSinceMillis == 0L) {
+                            expandedSinceMillis = now
+                        } else if (now - expandedSinceMillis >= settings.autoCollapseSeconds * 1_000L) {
+                            IslandBus.setExpanded(false)
+                            expandedSinceMillis = 0L
+                        }
+                    } else {
+                        expandedSinceMillis = 0L
+                    }
+
+                    // 內建計時器到期震動與通知
+                    val timer = IslandBus.timer.value
+                    if (!timer.isPaused && timer.endAtMillis in 1..now && timerDoneFiredFor != timer.endAtMillis) {
+                        timerDoneFiredFor = timer.endAtMillis
+                        val doneLabel = timer.label
+                        IslandBus.setTimer(TimerState())
+                        IslandBus.postSystemEvent(
+                            SystemEvent.TimerDone(
+                                label = doneLabel,
+                                expiresAtMillis = now + 6_500L,
+                            )
+                        )
+                        vibrateAlarm()
+                    }
+                }
+
+                val fastTick = isScreenInteractive && (
+                    IslandBus.expanded.value ||
+                        (IslandBus.timer.value.running && !IslandBus.timer.value.isPaused) ||
+                        IslandBus.notifications.value.any {
+                            it.kind == ActivityKind.CALL ||
+                                it.kind == ActivityKind.RECORDING ||
+                                (it.kind == ActivityKind.TIMER && it.usesChronometer)
+                        }
+                    )
+                delay(if (fastTick) 500L else 1_000L)
+            }
+        }
+    }
+
+    private fun vibrateShort() {
+        runCatching {
+            getVibrator()?.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    private fun vibrateAlarm() {
+        runCatching {
+            getVibrator()?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 220, 100, 220, 100, 260), -1))
+        }
+    }
+
+    private fun getVibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        getSystemService(VibratorManager::class.java)?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        getSystemService(Vibrator::class.java)
     }
 
     companion object {
         private const val NOTIFICATION_ID = 1001
+        private const val ACTION_BT_BATTERY_CHANGED =
+            "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BT_BATTERY_LEVEL =
+            "android.bluetooth.device.extra.BATTERY_LEVEL"
 
-        /** 使用者已啟用且有懸浮窗權限時啟動服務 */
+        private val _sharedNowMillis = MutableStateFlow(System.currentTimeMillis())
+        val sharedNowMillis: StateFlow<Long> = _sharedNowMillis.asStateFlow()
+
+        private val _sharedFlashlightOn = MutableStateFlow(false)
+        val sharedFlashlightOn: StateFlow<Boolean> = _sharedFlashlightOn.asStateFlow()
+
+        @Volatile
+        private var serviceInstanceRef: WeakReference<IslandService>? = null
+
+        fun activeMediaWatcher(): MediaWatcher? = serviceInstanceRef?.get()?.mediaWatcher
+
+        fun onAccessibilityChanged() {
+            serviceInstanceRef?.get()?.syncOverlayOwnership()
+        }
+
+        fun toggleFlashlight(context: Context) {
+            runCatching {
+                val cm = context.getSystemService(CameraManager::class.java) ?: return
+                val cameraId = cm.cameraIdList.firstOrNull { id ->
+                    cm.getCameraCharacteristics(id)
+                        .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: return
+                val next = !_sharedFlashlightOn.value
+                cm.setTorchMode(cameraId, next)
+                _sharedFlashlightOn.value = next
+            }
+        }
+
+        /** 使用者已啟用且具備懸浮窗或無障礙權限時啟動服務 */
         fun startIfEnabled(context: Context) {
             val settings = Prefs.load(context)
             if (!settings.enabled) return
-            if (!Settings.canDrawOverlays(context)) return
-            try {
+            if (!Settings.canDrawOverlays(context) && !IslandAccessibilityService.isEnabled(context)) return
+            runCatching {
                 context.startForegroundService(Intent(context, IslandService::class.java))
-            } catch (e: Exception) {
-                // 背景啟動前景服務被系統擋下時忽略，使用者回設定頁可手動啟動
             }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, IslandService::class.java))
+            runCatching {
+                context.stopService(Intent(context, IslandService::class.java))
+            }
         }
     }
 }
