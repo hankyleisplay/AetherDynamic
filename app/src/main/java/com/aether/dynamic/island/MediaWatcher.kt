@@ -28,7 +28,7 @@ class MediaWatcher(private val context: Context) {
     fun poll(): Boolean {
         val manager = sessionManager ?: return false
         val controllers = try {
-            manager.getActiveSessions(listenerComponent)
+            manager.getActiveSessions(listenerComponent).filterNot { it.packageName in IslandBus.settings.value.blocked }
         } catch (e: SecurityException) {
             // 尚未授權通知存取
             activeController = null
@@ -88,11 +88,13 @@ class MediaWatcher(private val context: Context) {
                     ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                     ?: "",
                 // 同一首歌沿用舊封面 Bitmap，避免每秒換新實例造成封面閃爍
-                art = if (previous?.title == title && previous.art != null) previous.art
+                art = if (previous?.title == title && previous.packageName == pkg && previous.art != null) previous.art
                 else metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                     ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART),
                 isPlaying = isPlaying,
                 positionMs = position,
+                custom = state?.customActions.orEmpty(),
+                canSeek = ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L,
                 durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
             )
         )
@@ -105,6 +107,16 @@ class MediaWatcher(private val context: Context) {
         if (playing) controller.transportControls.pause()
         else controller.transportControls.play()
         poll()
+    }
+
+    fun customAction(pkg: String, action: String) {
+        val controller = activeController?.takeIf { it.packageName == pkg } ?: return
+        val item = controller.playbackState?.customActions?.firstOrNull { it.action == action } ?: return
+        runCatching { controller.transportControls.sendCustomAction(item, item.extras) }
+    }
+
+    fun seek(position: Long) {
+        runCatching { activeController?.transportControls?.seekTo(position.coerceAtLeast(0L)) }
     }
 
     fun next() {

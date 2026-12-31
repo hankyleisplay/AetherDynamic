@@ -14,6 +14,15 @@ data class IslandSettings(
     val musicEnabled: Boolean = true,
     val chargingEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
+    val led: Boolean = true,
+    val tapOpen: Boolean = false,
+    val live: Boolean = true,
+    val always: Boolean = true,
+    val privateText: Boolean = false,
+    val timeout: Int = 6,
+    val blocked: Set<String> = emptySet(),
+    val favorites: Set<String> = emptySet(),
+    val accent: Int = 0,
     val timerEnabled: Boolean = true,
     /** 膠囊大小倍率 0.85 / 1.0 / 1.15 */
     val scale: Float = 1.0f,
@@ -33,6 +42,15 @@ object Prefs {
             musicEnabled = p.getBoolean("music", true),
             chargingEnabled = p.getBoolean("charging", true),
             notificationsEnabled = p.getBoolean("notifications", true),
+            led = p.getBoolean("led", true),
+            tapOpen = p.getBoolean("tapOpen", false),
+            live = p.getBoolean("live", true),
+            always = p.getBoolean("always", true),
+            privateText = p.getBoolean("private", false),
+            timeout = p.getInt("timeout", 6),
+            accent = p.getInt("accent", 0),
+            blocked = p.getStringSet("blocked", null)?.toSet().orEmpty(),
+            favorites = p.getStringSet("favorites", null)?.toSet().orEmpty(),
             timerEnabled = p.getBoolean("timer", true),
             scale = p.getFloat("scale", 1.0f),
             topOffsetDp = p.getInt("topOffsetDp", 12),
@@ -46,6 +64,15 @@ object Prefs {
             .putBoolean("music", s.musicEnabled)
             .putBoolean("charging", s.chargingEnabled)
             .putBoolean("notifications", s.notificationsEnabled)
+            .putBoolean("led", s.led)
+            .putBoolean("tapOpen", s.tapOpen)
+            .putBoolean("live", s.live)
+            .putBoolean("always", s.always)
+            .putBoolean("private", s.privateText)
+            .putInt("timeout", s.timeout)
+            .putInt("accent", s.accent)
+            .putStringSet("blocked", s.blocked)
+            .putStringSet("favorites", s.favorites)
             .putBoolean("timer", s.timerEnabled)
             .putFloat("scale", s.scale)
             .putInt("topOffsetDp", s.topOffsetDp)
@@ -65,6 +92,8 @@ data class MediaState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val custom: List<android.media.session.PlaybackState.CustomAction> = emptyList(),
+    val canSeek: Boolean = true,
 )
 
 /** 短暫彈出的膠囊事件（通知 / 充電 / 計時結束） */
@@ -72,6 +101,14 @@ sealed interface TransientEvent {
     val expiresAtMillis: Long
 
     data class Notification(
+        val key: String,
+        val pkg: String,
+        val ongoing: Boolean,
+        val percent: Int?,
+        val indefinite: Boolean,
+        val clock: Long?,
+        val countdown: Boolean,
+        val actions: List<android.app.Notification.Action>,
         val appLabel: String,
         val title: String,
         val text: String,
@@ -83,6 +120,7 @@ sealed interface TransientEvent {
     data class Charging(
         val percent: Int,
         val plugged: Boolean,
+        val alert: String? = null,
         override val expiresAtMillis: Long,
     ) : TransientEvent
 

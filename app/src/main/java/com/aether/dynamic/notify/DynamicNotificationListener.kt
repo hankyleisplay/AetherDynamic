@@ -12,53 +12,88 @@ import com.aether.dynamic.island.IslandBus
 import com.aether.dynamic.island.Prefs
 import com.aether.dynamic.island.TransientEvent
 
-/**
- * 通知監聽器：
- * 1. 收到通知時把標題 / 內容彈到動態島膠囊，點膠囊開啟來源 App
- * 2. 它的 ComponentName 也是 MediaSessionManager 查詢播放狀態的鑰匙
- */
+import com.aether.dynamic.island.LiveFeed
+import com.aether.dynamic.island.IslandService
+import com.aether.dynamic.island.progressOf
+
+
 class DynamicNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        LiveFeed.restore = { restoreActive() }
+        restoreActive()
+    }
+
+    private fun restoreActive() {
+        if (!IslandBus.serviceRunning.value) return
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        active.sortedBy { it.postTime }.forEach { receive(it, true) }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.let { LiveFeed.remove(it.key) }
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val notification = sbn?.notification ?: return
-        val packageName = sbn.packageName ?: return
+        if (sbn != null) receive(sbn, false)
+    }
 
-        // 自己 App 的常駐通知不要彈
-        if (packageName == this.packageName) return
-        // 持續性通知（播放器、前景服務等）不彈，避免洗版
-        if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
-        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-
-        val settings = Prefs.load(this)
-        if (!settings.enabled || !settings.notificationsEnabled) return
-
-        // 不接收鎖定畫面、關閉螢幕或來源 App 標記為秘密的通知。
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
-        if (getSystemService(PowerManager::class.java)?.isInteractive != true) return
-        if (notification.visibility == Notification.VISIBILITY_SECRET) return
-        if (!IslandBus.serviceRunning.value) return
-
-        val extras = notification.extras
-        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        if (title.isBlank() && text.isBlank()) return
-
-        IslandBus.postTransient(
-            TransientEvent.Notification(
-                appLabel = appLabel(packageName),
-                title = title,
-                text = text,
-                icon = appIcon(packageName),
-                contentIntent = notification.contentIntent,
-                expiresAtMillis = System.currentTimeMillis() + 5_000,
-            )
-        )
+    private fun receive(sbn: StatusBarNotification, silent: Boolean) {
+        val n = sbn.notification ?: return
+        val pkg = sbn.packageName ?: return
+        if (pkg == packageName) return
+        val s = Prefs.load(this)
+        if (!s.enabled || !s.notificationsEnabled || pkg in s.blocked ||
+            n.visibility == Notification.VISIBILITY_SECRET ||
+            n.flags and Notification.FLAG_GROUP_SUMMARY != 0 ||
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false ||
+            getSystemService(PowerManager::class.java)?.isInteractive != true ||
+            !Settings.canDrawOverlays(this)) {
+            LiveFeed.remove(sbn.key)
+            return
+        }
+        val x = n.extras
+        val progress = progressOf(x.getInt(Notification.EXTRA_PROGRESS), x.getInt(Notification.EXTRA_PROGRESS_MAX))
+        val indefinite = x.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val clock = n.`when`.takeIf { it > 0 && x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) }
+        val ongoing = sbn.isOngoing || indefinite || (progress != null && progress < 100) ||
+            clock != null || n.category == Notification.CATEGORY_NAVIGATION || n.category == Notification.CATEGORY_CALL
+        if ((ongoing && !s.live) || (s.musicEnabled && x.containsKey(Notification.EXTRA_MEDIA_SESSION))) {
+            LiveFeed.remove(sbn.key)
+            return
+        }
+        if (silent && !ongoing) return
+        if (!IslandBus.serviceRunning.value) {
+            if (silent || !IslandService.startIfEnabled(this)) return
+        }
+        val label = appLabel(pkg)
+        val title = if (s.privateText) label else x.getCharSequence(Notification.EXTRA_TITLE)
+            ?.toString()?.take(140).orEmpty().ifBlank { label }
+        val body = if (s.privateText) "" else (x.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: x.getCharSequence(Notification.EXTRA_TEXT) ?: x.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            ?.toString()?.take(500).orEmpty()
+        LiveFeed.put(TransientEvent.Notification(
+            key = sbn.key, pkg = pkg, ongoing = ongoing,
+            percent = progress, indefinite = indefinite, clock = clock,
+            countdown = x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+            actions = if (s.privateText) emptyList() else n.actions.orEmpty().filter { it.actionIntent != null && !it.isContextual },
+            appLabel = label, title = title, text = body,
+            icon = appIcon(pkg), contentIntent = n.contentIntent,
+            expiresAtMillis = System.currentTimeMillis() + s.timeout * 1000L
+        ), silent)
     }
 
     override fun onListenerDisconnected() {
-        super.onListenerDisconnected()
-        IslandBus.clearTransient()
+        LiveFeed.restore = null
+        LiveFeed.clear()
         IslandBus.setMedia(null)
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        LiveFeed.restore = null
+        LiveFeed.clear()
+        super.onDestroy()
     }
 
     private fun appLabel(packageName: String): String = try {

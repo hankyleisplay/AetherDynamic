@@ -122,15 +122,17 @@ jobs:
           path: release-out/*
   emulator-smoke-test:
     name: Emulator Cold-Start Smoke Test (Android 15)
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: [release-build]
+    if: >-
+      !cancelled() && needs.verify-and-test.result == 'success' &&
+      (github.event_name == 'pull_request' || needs.release-build.result == 'success')
+    needs: [verify-and-test, release-build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Download signed Release APK
+      - name: Download APK under test
         uses: actions/download-artifact@v4
         with:
-          name: aetherdynamic-release-apk
+          name: ${{ github.event_name == 'pull_request' && 'aetherdynamic-debug-apk' || 'aetherdynamic-release-apk' }}
           path: apk-under-test
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -187,7 +189,33 @@ jobs:
           [ -n "$APP_PID" ] || { echo "App not running" >&2; exit 1; }
           grep -q "Aether Dynamic" smoke-artifacts/emulator-window-dump.xml || { echo "Home text not found" >&2; exit 1; }
           grep -q "啟動動態島" smoke-artifacts/emulator-window-dump.xml || { echo "Start button not found" >&2; exit 1; }
-          echo "SUCCESS: cold start OK"
+          adb exec-out screencap -p > smoke-artifacts/home.png
+          grep -q "互動預覽" smoke-artifacts/emulator-window-dump.xml || { echo "Preview missing" >&2; exit 1; }
+          # Exercise the same composable used in the overlay without granting device permissions.
+          python3 - <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          from pathlib import Path
+          out = Path("smoke-artifacts")
+          def tap(xml, label):
+              node = next(n for n in ET.parse(xml).iter() if n.get("text") == label)
+              l,t,r,b = map(int, re.findall(r"\d+", node.get("bounds")))
+              subprocess.run(["adb","shell","input","tap",str((l+r)//2),str((t+b)//2)], check=True)
+              time.sleep(1)
+          def snapshot(name):
+              subprocess.run(["adb","shell","uiautomator","dump","/sdcard/preview.xml"],check=True)
+              subprocess.run(["adb","pull","/sdcard/preview.xml",str(out / (name+".xml"))], check=True)
+              (out / (name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"]))
+              return out / (name+".xml")
+          tap(out / "emulator-window-dump.xml","Aurora")
+          expanded = snapshot("music")
+          assert "上一首" in expanded.read_text()
+          tap(expanded,"下載")
+          download = snapshot("download")
+          assert "64%" in download.read_text()
+          tap(download,"充電")
+          assert "82%" in snapshot("power").read_text()
+          PY
+          echo "SUCCESS: cold start and activity previews OK"
       - name: Upload smoke artifacts
         if: always()
         uses: actions/upload-artifact@v4

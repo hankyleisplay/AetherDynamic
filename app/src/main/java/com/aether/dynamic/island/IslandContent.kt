@@ -12,6 +12,15 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.*
+import androidx.compose.material3.Slider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,7 +90,7 @@ sealed interface CapsuleMode {
 
 /**
  * 動態島膠囊本體。懸浮窗與設定頁預覽共用同一份 UI。
- * 點膠囊展開 / 收合；通知事件點下去開啟來源 App（由呼叫端處理）。
+ * 輕觸展開，長按開啟通知，副膠囊切換活動。
  */
 @Composable
 fun IslandCapsule(
@@ -96,10 +105,29 @@ fun IslandCapsule(
     onPrevious: () -> Unit,
     onCancelTimer: () -> Unit,
     modifier: Modifier = Modifier,
+    accentIndex: Int = 0,
+    led: Boolean = false,
+    tapOpen: Boolean = false,
+    secondary: CapsuleMode? = null,
+    onSwitch: () -> Unit = {},
+    onSeek: (Long) -> Unit = {},
+    deck: @Composable () -> Unit = {},
 ) {
-    // 動畫做法（v0.1.2）：懸浮窗是固定尺寸（寬 388dp、高度依展開狀態
-    // 一次切換，見 IslandService），膠囊在固定視窗內用 animateContentSize
-    // spring 動畫縮放，視窗不會每幀 resize，所以不會重蹈 v0.1.0 閃爍。
+    val accent = when (accentIndex) {
+        1 -> Color(0xFFC2A7FF)
+        2 -> Color(0xFFFFB780)
+        else -> when (mode) {
+            is CapsuleMode.Timer -> Color(0xFFFFC37B)
+            is CapsuleMode.Music -> Color(0xFFA9A0FF)
+            is CapsuleMode.Transient -> if (mode.event is TransientEvent.Charging) Color(0xFF58ECC0) else AetherCyan
+            else -> AetherCyan
+        }
+    }
+    val tint by androidx.compose.animation.animateColorAsState(accent, tween(350), label = "glassTint")
+    val interaction = remember { MutableInteractionSource() }
+    val down by interaction.collectIsPressedAsState()
+    val squeeze by animateFloatAsState(if (down) .93f else 1f, spring(.54f, 520f), label = "press")
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * .65f).dp
     val cornerRadius by animateDpAsState(
         targetValue = if (expanded) 34.dp else 50.dp,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
@@ -114,14 +142,14 @@ fun IslandCapsule(
     // 通知/充電/計時結束彈入：膠囊整體 spring 彈一下（只動 graphicsLayer）
     val transientKey = (mode as? CapsuleMode.Transient)?.event?.let { e ->
         when (e) {
-            is TransientEvent.Notification -> "n:${e.appLabel}:${e.title}:${e.expiresAtMillis}"
+            is TransientEvent.Notification -> "n:${e.key}"
             is TransientEvent.Charging -> "c:${e.plugged}:${e.percent}:${e.expiresAtMillis}"
             is TransientEvent.TimerDone -> "t:${e.expiresAtMillis}"
         }
     }
     val popScale = remember { Animatable(1f) }
     LaunchedEffect(transientKey) {
-        if (transientKey != null) {
+        if (transientKey == null) popScale.snapTo(1f) else {
             popScale.snapTo(0.82f)
             popScale.animateTo(
                 1f,
@@ -136,43 +164,40 @@ fun IslandCapsule(
         contentAlpha.snapTo(0.35f)
         contentAlpha.animateTo(1f, tween(durationMillis = 200))
     }
+    val shine = remember { Animatable(0f) }
+    LaunchedEffect(contentKey) {
+        shine.snapTo(0f)
+        shine.animateTo(1f, tween(680))
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
     Box(
-        modifier = modifier
-            .widthIn(max = 372.dp)
-            .animateContentSize(
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
-                alignment = Alignment.TopCenter,
-            )
+        modifier = Modifier
+            .widthIn(max = if (!expanded && secondary != null) 247.dp else 372.dp)
             .graphicsLayer {
-                scaleX = 1f + (popScale.value - 1f) * 1.15f
-                scaleY = 1f + (popScale.value - 1f) * 0.72f
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                scaleX = squeeze * (1f + (popScale.value - 1f) * 1.14f)
+                scaleY = (2f - squeeze) * (1f + (popScale.value - 1f) * .65f)
+                transformOrigin = TransformOrigin(.5f, 0f)
             }
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xEE254A60), Color(0xF012263B), Color(0xF0081426))
-                )
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(Color(0xBFE0F9FF), Color(0x3377D6FF), Color(0x9953B8E8))
-                ),
-                shape,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                val event = (mode as? CapsuleMode.Transient)?.event
-                if (event is TransientEvent.Notification && !expanded) {
-                    onNotificationClick(event)
-                } else {
-                    onToggleExpand()
-                }
-            }
+            .background(Brush.verticalGradient(listOf(Color(0xF31D2029), Color(0xFC06070B), Color(0xF70D101A))))
+            .border(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), tint.copy(alpha = .2f),
+                Color(0x14FFFFFF), tint.copy(alpha = .62f))), shape)
+            .animateContentSize(spring(dampingRatio = .74f, stiffness = 400f), alignment = Alignment.TopCenter)
+            .combinedClickable(interactionSource = interaction, indication = null,
+                onLongClick = {
+                    val n = (mode as? CapsuleMode.Transient)?.event as? TransientEvent.Notification
+                    if (!tapOpen && n?.contentIntent != null) onNotificationClick(n) else onToggleExpand()
+                }, onClick = {
+                    val n = (mode as? CapsuleMode.Transient)?.event as? TransientEvent.Notification
+                    if (tapOpen && !expanded && n?.contentIntent != null) onNotificationClick(n) else onToggleExpand()
+                })
     ) {
+      if (led && !expanded) {
+          val pulse = rememberInfiniteTransition(label = "unread")
+          val strength by pulse.animateFloat(.38f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "glow")
+          Box(Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).size(6.dp)
+              .graphicsLayer { alpha = strength }.background(tint, CircleShape))
+      }
       // 展開卡背景：歌曲封面放大模糊 + 深色遮罩，文字保持可讀
       val coverArt = (mode as? CapsuleMode.Music)?.media?.art
       if (expanded && coverArt != null) {
@@ -194,8 +219,24 @@ fun IslandCapsule(
                   .background(Color.Black.copy(alpha = 0.58f))
           )
       }
-      Box(
+      Box(Modifier.matchParentSize().drawWithCache {
+          val glaze = Brush.radialGradient(listOf(tint.copy(alpha = .25f), Color.Transparent),
+              center = Offset(size.width * .16f, 0f), radius = size.width * .78f)
+          val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = .14f), Color.Transparent),
+              endY = size.height * .53f)
+          onDrawBehind {
+              drawRect(glaze)
+              drawRect(edge)
+              val f = shine.value
+              if (f < 1f) drawLine(Color.White.copy(alpha = .10f * (1f - f)),
+                  Offset(size.width * f * 1.3f, 0f), Offset(size.width * (1.3f * f - .25f), size.height),
+                  size.width * .13f)
+          }
+      })
+      Column(
           Modifier
+              .heightIn(max = maxHeight)
+              .then(if (expanded) Modifier.verticalScroll(rememberScrollState()) else Modifier)
               .graphicsLayer { alpha = contentAlpha.value }
               .padding(
                   horizontal = (if (expanded) 18f else 14f * scale).dp,
@@ -210,11 +251,36 @@ fun IslandCapsule(
                 onNext = onNext,
                 onPrevious = onPrevious,
                 onCancelTimer = onCancelTimer,
+                onSeek = onSeek,
             )
+            deck()
         } else {
             CompactContent(mode = mode, scale = scale)
         }
       }
+    }
+    if (!expanded && secondary != null) {
+        val spawn = remember { Animatable(.4f) }
+        LaunchedEffect(Unit) { spawn.animateTo(1f, spring(.48f, 370f)) }
+        Box(Modifier.size(38.dp).graphicsLayer {
+            scaleX = spawn.value; scaleY = spawn.value
+            translationX = (spawn.value - 1f) * size.width
+        }.clip(CircleShape).background(Color(0xFA090B12))
+            .border(1.dp, tint.copy(alpha = .56f), CircleShape)
+            .clickable(onClickLabel = "切換活動", onClick = onSwitch), contentAlignment = Alignment.Center) {
+            when (secondary) {
+                is CapsuleMode.Music -> AlbumArt(secondary.media, 26)
+                is CapsuleMode.Timer -> Icon(Icons.Filled.Timer, "倒數", tint = tint)
+                else -> {
+                    val n = (secondary as? CapsuleMode.Transient)?.event as? TransientEvent.Notification
+                    if (n?.icon != null) androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { android.widget.ImageView(it) }, update = { it.setImageDrawable(n.icon) },
+                        modifier = Modifier.size(23.dp))
+                    else Icon(Icons.Filled.Notifications, "通知", tint = tint)
+                }
+            }
+        }
+    }
     }
 }
 
@@ -297,7 +363,8 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
                     modifier = Modifier.size((18 * scale).dp),
                 )
             }
-            Column(Modifier.widthIn(max = 220.dp)) {
+            val metric = event.metric()
+            Column(Modifier.widthIn(max = if (metric.isNotEmpty()) 124.dp else 174.dp)) {
                 Text(
                     text = event.title.ifBlank { event.appLabel },
                     color = Color.White,
@@ -316,6 +383,7 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
                     )
                 }
             }
+            if (metric.isNotEmpty()) Text(metric, color = AetherCyan, fontSize = 12.sp, maxLines = 1)
         }
 
         is TransientEvent.Charging -> {
@@ -341,7 +409,7 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
                     },
             )
             Text(
-                text = if (event.plugged) "充電中 ${event.percent}%" else "已拔除 ${event.percent}%",
+                text = (event.alert ?: if (event.plugged) "充電中" else "已拔除") + " ${event.percent}%",
                 color = Color.White,
                 fontSize = (13 * scale).sp,
                 fontWeight = FontWeight.SemiBold,
@@ -373,6 +441,7 @@ private fun ExpandedContent(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onCancelTimer: () -> Unit,
+    onSeek: (Long) -> Unit,
 ) {
     Column(
         modifier = Modifier.widthIn(min = 292.dp, max = 336.dp),
@@ -406,17 +475,16 @@ private fun ExpandedContent(
                     Waveform(playing = mode.media.isPlaying, scale = 1.2f)
                 }
                 if (mode.media.durationMs > 0) {
-                    LinearProgressIndicator(
-                        progress = {
-                            (mode.media.positionMs.toFloat() / mode.media.durationMs)
-                                .coerceIn(0f, 1f)
+                    var drag by remember(mode.media.title) { mutableStateOf<Float?>(null) }
+                    Slider(
+                        enabled = mode.media.canSeek,
+                        value = drag ?: (mode.media.positionMs.toFloat() / mode.media.durationMs).coerceIn(0f, 1f),
+                        onValueChange = { drag = it },
+                        onValueChangeFinished = {
+                            drag?.let { onSeek((it * mode.media.durationMs).toLong()) }
+                            drag = null
                         },
-                        color = AetherCyan,
-                        trackColor = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp)),
+                        modifier = Modifier.fillMaxWidth().height(24.dp)
                     )
                     Row(Modifier.fillMaxWidth()) {
                         Text(
@@ -513,10 +581,24 @@ private fun ExpandedContent(
                 }
             }
 
-            is CapsuleMode.Transient -> Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) { TransientCompact(event = mode.event, scale = 1.1f) }
+            is CapsuleMode.Transient -> {
+                val n = mode.event as? TransientEvent.Notification
+                if (n == null) Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TransientCompact(event = mode.event, scale = 1.1f)
+                } else {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(n.appLabel, color = AetherCyan, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(n.metric(), color = Color.White, fontSize = 13.sp)
+                    }
+                    Text(n.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFCED5E3), fontSize = 14.sp,
+                        maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    if (n.indefinite) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else n.percent?.let { percent -> LinearProgressIndicator(
+                        progress = { percent / 100f }, modifier = Modifier.fillMaxWidth()) }
+                }
+            }
 
             is CapsuleMode.Idle -> {
                 Row(
@@ -661,7 +743,7 @@ private fun Waveform(playing: Boolean, scale: Float) {
                         transformOrigin = TransformOrigin(0.5f, 0.5f)
                     }
                     .clip(RoundedCornerShape(2.dp))
-                    .background(AetherCyan)
+                    .background(listOf(AetherCyan, Color(0xFF8EACFF), Color(0xFFC3A2FF), Color(0xFFFAACDF))[index])
             )
         }
     }
