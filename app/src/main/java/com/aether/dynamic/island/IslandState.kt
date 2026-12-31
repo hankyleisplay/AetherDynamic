@@ -56,10 +56,18 @@ enum class RingerModeType {
     NORMAL,
 }
 
+/** 應用程式語言偏好 */
+enum class AppLanguage {
+    SYSTEM,
+    ZH_TW,
+    EN,
+}
+
 /** 使用者設定（SharedPreferences 持久化，服務與設定頁共用） */
 data class IslandSettings(
     // 核心與即時動態開關
     val enabled: Boolean = false,
+    val language: AppLanguage = AppLanguage.SYSTEM,
     val musicEnabled: Boolean = true,
     val chargingEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
@@ -126,10 +134,12 @@ object Prefs {
         val animName = p.getString("animationStyle", AnimationStyle.IOS_SPRING.name)
         val persistName = p.getString("persistenceMode", PersistenceMode.ALWAYS_SHOW_PILL.name)
         val idleName = p.getString("idleStyle", IdleStyle.MINIMAL_PILL.name)
+        val langName = p.getString("appLanguage", AppLanguage.SYSTEM.name)
         val favoritesRaw = p.getString("favoritePackages", "").orEmpty()
         val favorites = favoritesRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return IslandSettings(
             enabled = p.getBoolean("enabled", false),
+            language = enumValueOrDefault(langName, AppLanguage.SYSTEM),
             musicEnabled = p.getBoolean("music", true),
             chargingEnabled = p.getBoolean("charging", true),
             notificationsEnabled = p.getBoolean("notifications", true),
@@ -180,6 +190,7 @@ object Prefs {
     fun save(context: Context, s: IslandSettings) {
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", s.enabled)
+            .putString("appLanguage", s.language.name)
             .putBoolean("music", s.musicEnabled)
             .putBoolean("charging", s.chargingEnabled)
             .putBoolean("notifications", s.notificationsEnabled)

@@ -31,6 +31,7 @@ sealed interface IslandItem {
         val isCountDown: Boolean,
         val externalActivity: NotificationActivity? = null,
         val displayFallback: String = "",
+        val liveBaseTimeMillis: Long = 0L,
         override val accentColor: Int = 0xFFFF9F0A.toInt(),
     ) : IslandItem {
         override val kind: ActivityKind = ActivityKind.TIMER
@@ -168,6 +169,7 @@ object IslandResolver {
                 totalMs = builtinTimer.totalMs,
                 isPaused = builtinTimer.isPaused,
                 isCountDown = true,
+                liveBaseTimeMillis = if (!builtinTimer.isPaused) builtinTimer.endAtMillis else 0L,
             )
         }
 
@@ -211,6 +213,11 @@ object IslandResolver {
                         isCountDown = isCountDown,
                         externalActivity = notif,
                         displayFallback = notif.displayTimeFallback,
+                        liveBaseTimeMillis = if (!notif.isPaused && notif.usesChronometer && notif.baseTimeMillis > 0L) {
+                            notif.baseTimeMillis
+                        } else {
+                            0L
+                        },
                         accentColor = 0xFFFF9F0A.toInt(),
                     )
                 } else null

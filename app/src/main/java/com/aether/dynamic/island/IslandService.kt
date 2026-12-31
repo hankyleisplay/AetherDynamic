@@ -41,6 +41,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.aether.dynamic.MainActivity
 import com.aether.dynamic.notify.DynamicNotificationListener
+import com.aether.dynamic.ui.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,6 +89,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private var timerDoneFiredFor: Long = 0L
     private var expandedSinceMillis: Long = 0L
     private var isScreenInteractive: Boolean = true
+    private var lastLanguage: AppLanguage? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -212,6 +214,8 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             IslandBus.settings.collect { s ->
                 if (!s.enabled) {
                     stopNow()
+                } else if (lastLanguage != null && lastLanguage != s.language) {
+                    startForegroundWithNotification()
                 }
             }
         }
@@ -330,15 +334,18 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     // ---------- 前景服務通知 ----------
 
     private fun startForegroundWithNotification() {
+        val language = IslandBus.settings.value.language
+        lastLanguage = language
+        val strings = Strings.of(language)
         val channelId = "aether_dynamic_island"
         val manager = getSystemService(NotificationManager::class.java)
         manager?.createNotificationChannel(
             NotificationChannel(
                 channelId,
-                "動態島膠囊",
+                strings.serviceChannelName,
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Aether Dynamic 膠囊常駐服務通知"
+                description = strings.serviceChannelDesc
                 setShowBadge(false)
             }
         )
@@ -357,10 +364,10 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         )
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Aether Dynamic 運作中")
-            .setContentText("點擊開啟動態島控制台")
+            .setContentTitle(strings.serviceNotifTitle)
+            .setContentText(strings.serviceNotifText)
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止動態島", stopIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, strings.serviceNotifStopAction, stopIntent)
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -433,13 +440,14 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val plugged = pluggedStatus != 0
         IslandBus.setCharging(plugged)
 
+        val strings = Strings.of(IslandBus.settings.value.language)
         val isWireless = pluggedStatus == BatteryManager.BATTERY_PLUGGED_WIRELESS
         val isAc = pluggedStatus == BatteryManager.BATTERY_PLUGGED_AC
         val chargeLabel = when {
-            !plugged -> "已拔除充電"
-            isWireless -> "無線充電中"
-            isAc -> "快速充電中"
-            else -> "充電中"
+            !plugged -> strings.chargingUnplugged
+            isWireless -> strings.chargingWireless
+            isAc -> strings.chargingFast
+            else -> strings.chargingStandard
         }
 
         val previousPlugged = lastPlugged
@@ -472,7 +480,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     SystemEvent.Charging(
                         percent = 100,
                         plugged = true,
-                        label = "電量已充飽",
+                        label = strings.batteryFull,
                         accentArgb = 0xFF30D158.toInt(),
                         expiresAtMillis = now + 4_500L,
                     )
@@ -483,7 +491,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     SystemEvent.Charging(
                         percent = percent,
                         plugged = false,
-                        label = "電量偏低",
+                        label = strings.batteryLow,
                         accentArgb = 0xFFFF453A.toInt(),
                         expiresAtMillis = now + 5_000L,
                     )
@@ -530,7 +538,8 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         }
         if (device == null) return
 
-        val name = runCatching { device.name }.getOrNull().orEmpty().ifBlank { "藍牙裝置" }
+        val strings = Strings.of(IslandBus.settings.value.language)
+        val name = runCatching { device.name }.getOrNull().orEmpty().ifBlank { strings.btDeviceFallback }
         val battery = when (intent.action) {
             ACTION_BT_BATTERY_CHANGED -> intent.getIntExtra(EXTRA_BT_BATTERY_LEVEL, -1)
             else -> -1

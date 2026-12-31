@@ -1,5 +1,7 @@
 package com.aether.dynamic.util
 
+import java.util.Locale
+
 /** 純函式工具（有單元測試覆蓋，不依賴 Android） */
 object Format {
 
@@ -8,7 +10,7 @@ object Format {
         val totalSec = (ms.coerceAtLeast(0) / 1000)
         val m = totalSec / 60
         val s = totalSec % 60
-        return "%d:%02d".format(m, s)
+        return "%d:%02d".format(Locale.US, m, s)
     }
 
     /** 毫秒轉 h:mm:ss 或 m:ss（例如 3_665_000 -> "1:01:05"、65_000 -> "1:05"） */
@@ -17,7 +19,23 @@ object Format {
         val h = totalSec / 3600
         val m = (totalSec % 3600) / 60
         val s = totalSec % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        return if (h > 0) "%d:%02d:%02d".format(Locale.US, h, m, s)
+        else "%d:%02d".format(Locale.US, m, s)
+    }
+
+    /** 毫秒轉 mm:ss.SSS 或 h:mm:ss.SSS（碼錶展開卡片專用） */
+    fun durationWithMillis(ms: Long): String {
+        val clamped = ms.coerceAtLeast(0L)
+        val totalSec = clamped / 1000L
+        val millis = clamped % 1000L
+        val h = totalSec / 3600L
+        val m = (totalSec % 3600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0L) {
+            "%d:%02d:%02d.%03d".format(Locale.US, h, m, s, millis)
+        } else {
+            "%02d:%02d.%03d".format(Locale.US, m, s, millis)
+        }
     }
 
     /** 媒體剩餘時間負數格式，例如 (65_000, 247_000) -> "-3:02" */
@@ -26,14 +44,23 @@ object Format {
         return "-${durationWithHours(left)}"
     }
 
-    /** 相對時間文字（繁體中文），例如 "剛剛"、"2 分鐘前"、"1 小時前" */
-    fun relativeTime(postedAtMillis: Long, nowMillis: Long): String {
+    /** 相對時間文字，支援繁體中文與英文 */
+    fun relativeTime(postedAtMillis: Long, nowMillis: Long, isEnglish: Boolean = false): String {
         val diffSec = ((nowMillis - postedAtMillis).coerceAtLeast(0)) / 1000
-        return when {
-            diffSec < 60 -> "剛剛"
-            diffSec < 3600 -> "${diffSec / 60} 分鐘前"
-            diffSec < 86_400 -> "${diffSec / 3600} 小時前"
-            else -> "${diffSec / 86_400} 天前"
+        return if (isEnglish) {
+            when {
+                diffSec < 60 -> "Just now"
+                diffSec < 3600 -> "${diffSec / 60}m ago"
+                diffSec < 86_400 -> "${diffSec / 3600}h ago"
+                else -> "${diffSec / 86_400}d ago"
+            }
+        } else {
+            when {
+                diffSec < 60 -> "剛剛"
+                diffSec < 3600 -> "${diffSec / 60} 分鐘前"
+                diffSec < 86_400 -> "${diffSec / 3600} 小時前"
+                else -> "${diffSec / 86_400} 天前"
+            }
         }
     }
 

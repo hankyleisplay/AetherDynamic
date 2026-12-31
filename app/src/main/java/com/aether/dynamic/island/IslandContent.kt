@@ -80,6 +80,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,6 +103,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -117,8 +119,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aether.dynamic.ui.AppStrings
+import com.aether.dynamic.ui.Strings
+import com.aether.dynamic.ui.isEnglishActive
 import com.aether.dynamic.util.AppIconCache
 import com.aether.dynamic.util.Format
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -204,6 +210,7 @@ fun IslandCapsule(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     horizontalOffsetPx: Float = 0f,
+    compactWindowMode: Boolean = false,
     statusBarHeightDp: Int = 0,
     cutoutBottomDp: Int = 0,
     cutoutWidthDp: Int = 0,
@@ -211,6 +218,9 @@ fun IslandCapsule(
     hasFlashlight: Boolean? = null,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val strings = remember(settings.language) { Strings.of(settings.language) }
+    val isEnglish = isEnglishActive(settings.language)
     val resolvedHasFlashlight = hasFlashlight ?: remember(context) { IslandService.hasFlashlight(context) }
     val view = LocalView.current
     val density = LocalDensity.current
@@ -225,6 +235,32 @@ fun IslandCapsule(
             cutoutPosition == CutoutPosition.CENTER_PILL ||
             cutoutPosition == CutoutPosition.TOP_NOTCH) &&
         cutoutWidthDp > 0
+    val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
+    val compactTier = CompactWindowMetrics.tierFor(primary, settings.idleStyle)
+    val showSecondary = secondary != null && !expanded
+    val compactSpec = remember(
+        screenWidthDp,
+        compactTier,
+        settings.alignment,
+        settings.horizontalOffsetDp,
+        showSecondary,
+        scale,
+        settings.pillHeightDp,
+        hasCenterCutout,
+        cutoutWidthDp,
+    ) {
+        CompactWindowMetrics.compute(
+            screenWidthDp = screenWidthDp,
+            tier = compactTier,
+            alignment = settings.alignment,
+            horizontalOffsetDp = settings.horizontalOffsetDp,
+            hasSecondary = showSecondary,
+            scale = scale,
+            pillHeightDp = settings.pillHeightDp,
+            hasCenterCutout = hasCenterCutout,
+            cutoutWidthDp = cutoutWidthDp,
+        )
+    }
     val centerHoleGapDp = if (hasCenterCutout) (cutoutWidthDp + 14).coerceIn(32, 64).dp else 0.dp
     val leadingSafePadDp = if (settings.alignment == 0 && cutoutPosition == CutoutPosition.LEFT_PUNCH && cutoutWidthDp > 0) {
         (cutoutWidthDp + 8).coerceIn(24, 44).dp
@@ -320,7 +356,6 @@ fun IslandCapsule(
     }
 
     // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
-    val showSecondary = secondary != null && !expanded
     val splitFraction by animateFloatAsState(
         targetValue = if (showSecondary) 1f else 0f,
         animationSpec = islandSpringSpec(settings.animationStyle),
@@ -329,6 +364,8 @@ fun IslandCapsule(
     val splitGapDp = 9.dp
     val splitGapPx = with(density) { splitGapDp.toPx() }
     val pillHeightPx = with(density) { pillHeight.toPx() }
+    val secondaryReservePx = with(density) { compactSpec.secondaryReserveDp.dp.roundToPx() }
+    val compactSidePadPx = with(density) { compactSpec.sidePadDp.dp.roundToPx() }
 
     // 手勢拖曳位移（展開/收合時歸零避免殘留偏移）
     var dragX by remember { mutableFloatStateOf(0f) }
@@ -362,6 +399,9 @@ fun IslandCapsule(
         expanded = expanded,
         alignment = settings.alignment,
         fillTopEdge = fillTopExpanded,
+        compactWindowMode = compactWindowMode,
+        secondaryReservePx = secondaryReservePx,
+        compactSidePadPx = compactSidePadPx,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -369,11 +409,7 @@ fun IslandCapsule(
             },
         mainContent = {
             // ---------- 主膠囊 / 全寬展開大卡 ----------
-            val collapsedMaxW = if (hasCenterCutout) {
-                if (showSecondary) 260.dp else 328.dp
-            } else {
-                if (showSecondary) 220.dp else 284.dp
-            }
+            val collapsedMaxW = compactSpec.primaryMaxDp.dp
             Box(
                 modifier = (
                     if (expanded) {
@@ -545,6 +581,8 @@ fun IslandCapsule(
                         ExpandedIslandBody(
                             displayState = displayState,
                             settings = settings,
+                            strings = strings,
+                            isEnglish = isEnglish,
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
                             isLocked = isLocked,
@@ -579,6 +617,7 @@ fun IslandCapsule(
                         CompactIslandBody(
                             item = primary,
                             settings = settings,
+                            strings = strings,
                             batteryPercent = batteryPercent,
                             isCharging = isCharging,
                             isLocked = isLocked,
@@ -613,6 +652,7 @@ fun IslandCapsule(
                         palette = palette,
                         size = pillHeight,
                         settings = settings,
+                        strings = strings,
                         nowMillis = nowMillis,
                         fraction = splitFraction,
                         onClick = {
@@ -630,7 +670,7 @@ fun IslandCapsule(
 /**
  * 置中固定錨點排版：
  * - 展開時：主卡填滿螢幕頂部寬度（左右各留 8dp 邊距）並嚴格置中。
- * - 收合時：主膠囊始終錨定於水平正中央（對齊 1），即使右側分裂出衛星圓球也不會把主膠囊向左推擠。
+ * - 收合時：主膠囊始終錨定於水平正中央（對齊 1），即使右側分裂出衛星圓球或處於緊湊視窗也不會向左推擠。
  */
 @Composable
 private fun CenteredSplitIslandLayout(
@@ -638,6 +678,9 @@ private fun CenteredSplitIslandLayout(
     alignment: Int,
     modifier: Modifier = Modifier,
     fillTopEdge: Boolean = false,
+    compactWindowMode: Boolean = false,
+    secondaryReservePx: Int = 0,
+    compactSidePadPx: Int = 0,
     mainContent: @Composable () -> Unit,
     secondaryContent: (@Composable () -> Unit)?,
 ) {
@@ -651,7 +694,12 @@ private fun CenteredSplitIslandLayout(
         modifier = modifier,
     ) { measurables, constraints ->
         val maxW = constraints.maxWidth
-        val sideMarginPx = if (expanded && fillTopEdge) 0 else 8.dp.roundToPx()
+        val resolvedCompactPad = if (compactSidePadPx > 0) compactSidePadPx else 6.dp.roundToPx()
+        val sideMarginPx = when {
+            expanded && fillTopEdge -> 0
+            !expanded && compactWindowMode -> 0
+            else -> 8.dp.roundToPx()
+        }
         val usableW = (maxW - sideMarginPx * 2).coerceAtLeast(0)
 
         if (expanded) {
@@ -661,6 +709,29 @@ private fun CenteredSplitIslandLayout(
             val mainX = ((maxW - main.width) / 2).coerceAtLeast(0)
             layout(maxW, main.height) {
                 main.placeRelative(mainX, 0)
+            }
+        } else if (compactWindowMode) {
+            val maxMainW = (maxW - secondaryReservePx - resolvedCompactPad * 2).coerceAtLeast(0)
+            val main = measurables[0].measure(
+                Constraints(minWidth = 0, maxWidth = if (maxMainW > 0) maxMainW else maxW)
+            )
+            val secondary = measurables.getOrNull(1)?.measure(
+                Constraints(minWidth = 0, maxWidth = maxW)
+            )
+            val layoutH = maxOf(main.height, secondary?.height ?: 0)
+            val secW = secondary?.width ?: 0
+            val mainX = when (alignment) {
+                0 -> resolvedCompactPad.coerceAtMost((maxW - main.width).coerceAtLeast(0))
+                2 -> (maxW - resolvedCompactPad - main.width - secW).coerceAtLeast(0)
+                else -> ((maxW - secondaryReservePx - main.width) / 2)
+                    .coerceIn(0, (maxW - main.width).coerceAtLeast(0))
+            }
+            layout(maxW, layoutH) {
+                main.placeRelative(mainX, (layoutH - main.height) / 2)
+                if (secondary != null) {
+                    val secX = (mainX + main.width).coerceAtMost((maxW - secondary.width).coerceAtLeast(0))
+                    secondary.placeRelative(secX, (layoutH - secondary.height) / 2)
+                }
             }
         } else {
             val main = measurables[0].measure(
@@ -753,6 +824,7 @@ private fun CutoutAwareCompactRow(
 private fun CompactIslandBody(
     item: IslandItem,
     settings: IslandSettings,
+    strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
     isLocked: Boolean,
@@ -790,8 +862,9 @@ private fun CompactIslandBody(
             }
 
             IdleStyle.CLOCK_BATTERY -> {
-                val timeText = remember(nowMillis / 30_000L) {
-                    SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date(nowMillis))
+                val timeText = remember(nowMillis / 30_000L, strings.isEnglish) {
+                    val loc = if (strings.isEnglish) Locale.US else Locale.TAIWAN
+                    SimpleDateFormat("HH:mm", loc).format(Date(nowMillis))
                 }
                 val bPct = batteryPercent.coerceAtLeast(0)
                 CutoutAwareCompactRow(
@@ -866,6 +939,7 @@ private fun CompactIslandBody(
                         cornerRadius = iconSize * 0.28f,
                         rotating = settings.rotatingArtwork && item.media.isPlaying,
                         accentColor = accent,
+                        strings = strings,
                     )
                     if (centerHoleGap <= 0.dp) {
                         Text(
@@ -934,7 +1008,7 @@ private fun CompactIslandBody(
                     )
                     if (!item.isCountDown && centerHoleGap <= 0.dp) {
                         Text(
-                            text = "碼錶",
+                            text = strings.stopwatchDefault,
                             maxLines = 1,
                             softWrap = false,
                             style = islandTextStyle(
@@ -979,7 +1053,7 @@ private fun CompactIslandBody(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Call,
-                            contentDescription = "通話",
+                            contentDescription = strings.cdCall,
                             tint = AppleGreen,
                             modifier = Modifier.size(iconSize * 0.65f),
                         )
@@ -1024,7 +1098,7 @@ private fun CompactIslandBody(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Navigation,
-                            contentDescription = "導航",
+                            contentDescription = strings.cdNavigation,
                             tint = AppleBlue,
                             modifier = Modifier.size(iconSize * 0.65f),
                         )
@@ -1192,13 +1266,14 @@ private fun CompactIslandBody(
             )
         }
 
-        is IslandItem.SystemEventItem -> SystemEventCompact(item.event, scale, pillHeight, centerHoleGap)
+        is IslandItem.SystemEventItem -> SystemEventCompact(item.event, strings, scale, pillHeight, centerHoleGap)
     }
 }
 
 @Composable
 private fun SystemEventCompact(
     event: SystemEvent,
+    strings: AppStrings,
     scale: Float,
     pillHeight: Dp,
     centerHoleGap: Dp = 0.dp,
@@ -1213,7 +1288,7 @@ private fun SystemEventCompact(
                 spacing = spacing,
                 left = {
                     Text(
-                        text = event.label,
+                        text = strings.localizeChargingLabel(event.label, event.plugged),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -1257,14 +1332,16 @@ private fun SystemEventCompact(
                 left = {
                     Icon(
                         imageVector = if (event.connected) Icons.Filled.Headphones else Icons.Filled.BluetoothConnected,
-                        contentDescription = "藍牙音訊",
+                        contentDescription = strings.cdBluetoothAudio,
                         tint = tint,
                         modifier = Modifier.size((18f * scale).dp),
                     )
                 },
                 right = {
                     Text(
-                        text = event.deviceName.ifBlank { if (event.connected) "已連線" else "已中斷" },
+                        text = event.deviceName.ifBlank {
+                            if (event.connected) strings.btConnectedShort else strings.btDisconnectedShort
+                        },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -1290,9 +1367,9 @@ private fun SystemEventCompact(
 
         is SystemEvent.RingerMode -> {
             val (icon, label, color) = when (event.mode) {
-                RingerModeType.SILENT -> Triple(Icons.Filled.NotificationsOff, "靜音", AppleRed)
-                RingerModeType.VIBRATE -> Triple(Icons.Filled.Vibration, "震動", AppleOrange)
-                RingerModeType.NORMAL -> Triple(Icons.Filled.NotificationsActive, "響鈴", AppleGreen)
+                RingerModeType.SILENT -> Triple(Icons.Filled.NotificationsOff, strings.ringerSilentShort, AppleRed)
+                RingerModeType.VIBRATE -> Triple(Icons.Filled.Vibration, strings.ringerVibrateShort, AppleOrange)
+                RingerModeType.NORMAL -> Triple(Icons.Filled.NotificationsActive, strings.ringerNormalShort, AppleGreen)
             }
             CutoutAwareCompactRow(
                 centerHoleGap = centerHoleGap,
@@ -1332,11 +1409,11 @@ private fun SystemEventCompact(
                 spacing = spacing,
                 left = {
                     PulsingLiveDot(color = AppleOrange, size = (6.5f * scale).dp, active = true)
-                    Icon(Icons.Filled.Timer, contentDescription = "計時結束", tint = AppleOrange, modifier = Modifier.size((17f * scale).dp))
+                    Icon(Icons.Filled.Timer, contentDescription = strings.cdTimerDone, tint = AppleOrange, modifier = Modifier.size((17f * scale).dp))
                 },
                 right = {
                     Text(
-                        text = "${event.label}時間到",
+                        text = strings.timerDoneTitle(event.label),
                         maxLines = 1,
                         softWrap = false,
                         style = islandTextStyle(
@@ -1359,6 +1436,7 @@ private fun SecondarySatelliteBubble(
     palette: IslandVisualPalette,
     size: Dp,
     settings: IslandSettings,
+    strings: AppStrings,
     nowMillis: Long,
     fraction: Float,
     onClick: () -> Unit,
@@ -1391,6 +1469,7 @@ private fun SecondarySatelliteBubble(
                 cornerRadius = size,
                 rotating = settings.rotatingArtwork && item.media.isPlaying,
                 accentColor = accent,
+                strings = strings,
             )
 
             is IslandItem.TimerItem -> CircularProgressRing(
@@ -1402,14 +1481,14 @@ private fun SecondarySatelliteBubble(
 
             is IslandItem.CallItem -> Icon(
                 Icons.Filled.Call,
-                contentDescription = "通話",
+                contentDescription = strings.cdCall,
                 tint = AppleGreen,
                 modifier = Modifier.size(size * 0.48f),
             )
 
             is IslandItem.NavigationItem -> Icon(
                 Icons.Filled.Navigation,
-                contentDescription = "導航",
+                contentDescription = strings.cdNavigation,
                 tint = AppleBlue,
                 modifier = Modifier.size(size * 0.48f),
             )
@@ -1471,6 +1550,8 @@ private fun SecondarySatelliteBubble(
 private fun ExpandedIslandBody(
     displayState: IslandDisplayState,
     settings: IslandSettings,
+    strings: AppStrings,
+    isEnglish: Boolean,
     batteryPercent: Int,
     isCharging: Boolean,
     isLocked: Boolean,
@@ -1507,6 +1588,7 @@ private fun ExpandedIslandBody(
             is IslandItem.MusicItem -> MusicExpanded(
                 media = item.media,
                 settings = settings,
+                strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onPlayPause = onPlayPause,
                 onNext = onNext,
@@ -1517,6 +1599,8 @@ private fun ExpandedIslandBody(
             is IslandItem.NotificationItem -> NotificationExpanded(
                 activity = item.activity,
                 settings = settings,
+                strings = strings,
+                isEnglish = isEnglish,
                 isLocked = isLocked,
                 nowMillis = nowMillis,
                 isReplying = quickReplyKey == item.activity.key,
@@ -1530,6 +1614,7 @@ private fun ExpandedIslandBody(
 
             is IslandItem.CallItem -> CallExpanded(
                 activity = item.activity,
+                strings = strings,
                 nowMillis = nowMillis,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { action -> onTriggerAction(item.activity, action) },
@@ -1537,6 +1622,7 @@ private fun ExpandedIslandBody(
 
             is IslandItem.TimerItem -> TimerExpanded(
                 item = item,
+                strings = strings,
                 onPauseResume = onPauseResumeTimer,
                 onAddMinute = onAddMinuteTimer,
                 onCancel = onCancelTimer,
@@ -1550,7 +1636,8 @@ private fun ExpandedIslandBody(
                 activity = item.activity,
                 badgeIcon = Icons.Filled.Navigation,
                 badgeColor = AppleBlue,
-                label = "導航中",
+                label = strings.navLabel,
+                strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
             )
@@ -1560,6 +1647,7 @@ private fun ExpandedIslandBody(
                 RecordingExpanded(
                     activity = item.activity,
                     elapsedMs = elapsed,
+                    strings = strings,
                     onOpenApp = { onOpenApp(item) },
                     onTriggerAction = { onTriggerAction(item.activity, it) },
                 )
@@ -1567,6 +1655,7 @@ private fun ExpandedIslandBody(
 
             is IslandItem.DownloadItem -> DownloadExpanded(
                 activity = item.activity,
+                strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
             )
@@ -1576,17 +1665,20 @@ private fun ExpandedIslandBody(
                 badgeIcon = Icons.Filled.NotificationsActive,
                 badgeColor = Color(item.accentColor),
                 label = item.activity.appLabel,
+                strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
             )
 
             is IslandItem.SystemEventItem -> SystemEventExpanded(
                 event = item.event,
+                strings = strings,
                 onCollapse = onCollapse,
             )
 
             is IslandItem.IdleItem -> IdleHubExpanded(
                 settings = settings,
+                strings = strings,
                 batteryPercent = batteryPercent,
                 isCharging = isCharging,
                 nowMillis = nowMillis,
@@ -1636,6 +1728,7 @@ private fun ExpandedIslandBody(
 private fun MusicExpanded(
     media: MediaState,
     settings: IslandSettings,
+    strings: AppStrings,
     onOpenApp: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1668,6 +1761,7 @@ private fun MusicExpanded(
                 cornerRadius = 15.dp,
                 rotating = settings.rotatingArtwork && media.isPlaying,
                 accentColor = accent,
+                strings = strings,
             )
         }
         Column(
@@ -1677,7 +1771,7 @@ private fun MusicExpanded(
                 .clickable { onOpenApp() },
         ) {
             Text(
-                text = media.title.ifBlank { "未知歌曲" },
+                text = media.title.ifBlank { strings.unknownTrack },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -1768,7 +1862,7 @@ private fun MusicExpanded(
     ) {
         SpringCircleButton(
             icon = Icons.Filled.SkipPrevious,
-            contentDescription = "上一首",
+            contentDescription = strings.cdPrevious,
             size = 44.dp,
             iconSize = 24.dp,
             background = Color.White.copy(alpha = 0.10f),
@@ -1777,7 +1871,7 @@ private fun MusicExpanded(
         )
         SpringCircleButton(
             icon = if (media.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (media.isPlaying) "暫停" else "播放",
+            contentDescription = if (media.isPlaying) strings.cdPause else strings.cdPlay,
             size = 54.dp,
             iconSize = 30.dp,
             background = Color.White,
@@ -1786,7 +1880,7 @@ private fun MusicExpanded(
         )
         SpringCircleButton(
             icon = Icons.Filled.SkipNext,
-            contentDescription = "下一首",
+            contentDescription = strings.cdNext,
             size = 44.dp,
             iconSize = 24.dp,
             background = Color.White.copy(alpha = 0.10f),
@@ -1800,6 +1894,8 @@ private fun MusicExpanded(
 private fun NotificationExpanded(
     activity: NotificationActivity,
     settings: IslandSettings,
+    strings: AppStrings,
+    isEnglish: Boolean,
     isLocked: Boolean,
     nowMillis: Long,
     isReplying: Boolean,
@@ -1861,7 +1957,7 @@ private fun NotificationExpanded(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = Format.relativeTime(activity.postedAtMillis, nowMillis),
+                    text = Format.relativeTime(activity.postedAtMillis, nowMillis, isEnglish = isEnglish),
                     maxLines = 1,
                     softWrap = false,
                     style = islandTextStyle(
@@ -1885,7 +1981,7 @@ private fun NotificationExpanded(
                 ),
             )
             Text(
-                text = if (redacted) "鎖定畫面已隱藏通知內容" else activity.text.ifBlank { "點擊開啟應用程式" },
+                text = if (redacted) strings.redactedText else activity.text.ifBlank { strings.tapToOpenApp },
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -1898,7 +1994,7 @@ private fun NotificationExpanded(
         }
         SpringCircleButton(
             icon = Icons.Filled.Close,
-            contentDescription = "清除",
+            contentDescription = strings.cdClear,
             size = 26.dp,
             iconSize = 15.dp,
             background = Color.White.copy(alpha = 0.12f),
@@ -1911,7 +2007,7 @@ private fun NotificationExpanded(
     if (!redacted && activity.bigPicture != null && !activity.bigPicture.isRecycled && !isReplying) {
         Image(
             painter = BitmapPainter(activity.bigPicture.asImageBitmap()),
-            contentDescription = "通知圖片",
+            contentDescription = strings.cdNotifImage,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1940,7 +2036,7 @@ private fun NotificationExpanded(
             Box(Modifier.weight(1f)) {
                 if (replyText.isEmpty()) {
                     Text(
-                        text = replyAction.remoteInputLabel ?: "輸入回覆訊息…",
+                        text = replyAction.remoteInputLabel ?: strings.replyPlaceholder,
                         maxLines = 1,
                         style = islandTextStyle(
                             fontSize = 14.sp,
@@ -1976,7 +2072,7 @@ private fun NotificationExpanded(
             }
             SpringCircleButton(
                 icon = Icons.AutoMirrored.Filled.Send,
-                contentDescription = "送出回覆",
+                contentDescription = strings.cdSendReply,
                 size = 32.dp,
                 iconSize = 16.dp,
                 background = if (replyText.isNotBlank()) AppleBlue else Color.White.copy(alpha = 0.15f),
@@ -2013,6 +2109,7 @@ private fun NotificationExpanded(
 @Composable
 private fun CallExpanded(
     activity: NotificationActivity,
+    strings: AppStrings,
     nowMillis: Long,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
@@ -2039,7 +2136,7 @@ private fun CallExpanded(
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                text = activity.title.ifBlank { "通話中" },
+                text = activity.title.ifBlank { strings.ongoingCallDefault },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -2099,7 +2196,7 @@ private fun CallExpanded(
         if (declineAction == null && answerAction == null) {
             SpringCircleButton(
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = "開啟通話",
+                contentDescription = strings.cdOpenCall,
                 size = 40.dp,
                 iconSize = 20.dp,
                 background = AppleGreen.copy(alpha = 0.25f),
@@ -2113,6 +2210,7 @@ private fun CallExpanded(
 @Composable
 private fun TimerExpanded(
     item: IslandItem.TimerItem,
+    strings: AppStrings,
     onPauseResume: () -> Unit,
     onAddMinute: () -> Unit,
     onCancel: () -> Unit,
@@ -2120,20 +2218,74 @@ private fun TimerExpanded(
     onOpenApp: () -> Unit,
 ) {
     val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
+    var liveStopwatchMs by remember(item.id, item.liveBaseTimeMillis, item.remainingMs, item.isPaused, item.isCountDown) {
+        mutableLongStateOf(
+            if (!item.isCountDown && !item.isPaused && item.liveBaseTimeMillis > 0L) {
+                (System.currentTimeMillis() - item.liveBaseTimeMillis).coerceAtLeast(0L)
+            } else {
+                item.remainingMs.coerceAtLeast(0L)
+            }
+        )
+    }
+    var liveCountdownMs by remember(item.id, item.liveBaseTimeMillis, item.remainingMs, item.isPaused, item.isCountDown) {
+        mutableLongStateOf(
+            if (item.isCountDown && !item.isPaused && item.liveBaseTimeMillis > 0L) {
+                (item.liveBaseTimeMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+            } else {
+                item.remainingMs.coerceAtLeast(0L)
+            }
+        )
+    }
+
+    // 展開時碼錶以 ~30fps 即時更新至毫秒；倒數計時以 250ms 順暢倒數秒數（收合時零額外耗電）
+    LaunchedEffect(item.id, item.liveBaseTimeMillis, item.isPaused, item.isCountDown) {
+        if (item.isPaused) return@LaunchedEffect
+        if (!item.isCountDown) {
+            val anchorBase = if (item.liveBaseTimeMillis > 0L) {
+                item.liveBaseTimeMillis
+            } else {
+                System.currentTimeMillis() - item.remainingMs.coerceAtLeast(0L)
+            }
+            while (true) {
+                liveStopwatchMs = (System.currentTimeMillis() - anchorBase).coerceAtLeast(0L)
+                delay(33L)
+            }
+        } else if (item.liveBaseTimeMillis > 0L) {
+            while (true) {
+                val left = (item.liveBaseTimeMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+                liveCountdownMs = left
+                if (left <= 0L) break
+                delay(250L)
+            }
+        }
+    }
+
+    val effectiveMs = if (item.isCountDown) {
+        if (item.isPaused) item.remainingMs.coerceAtLeast(0L) else liveCountdownMs
+    } else {
+        if (item.isPaused) item.remainingMs.coerceAtLeast(0L) else liveStopwatchMs
+    }
     val progress = when {
-        item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-        !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
+        item.totalMs > 0L -> (effectiveMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
+        !item.isCountDown -> ((effectiveMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
         else -> 0.72f
     }
-    val timeLabel = if (item.remainingMs == 0L && item.displayFallback.isNotBlank()) {
+    val timeLabel = if (!item.isCountDown) {
+        Format.durationWithMillis(effectiveMs)
+    } else if (effectiveMs == 0L && item.displayFallback.isNotBlank() && item.liveBaseTimeMillis <= 0L) {
         item.displayFallback
     } else {
-        Format.durationWithHours(item.remainingMs)
+        Format.durationWithHours(effectiveMs)
+    }
+    val timeFontSize = when {
+        !item.isCountDown && timeLabel.length >= 10 -> 19.sp
+        !item.isCountDown -> 20.5.sp
+        else -> 22.sp
     }
     val statusText = when {
-        item.isPaused -> "已暫停"
-        item.isCountDown -> "倒數計時中"
-        else -> "正計時中"
+        item.isPaused -> strings.timerStatusPaused
+        item.isCountDown -> strings.timerStatusCountdown
+        else -> strings.timerStatusStopwatch
     }
 
     Row(
@@ -2162,7 +2314,7 @@ private fun TimerExpanded(
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                text = item.label.ifBlank { if (item.isCountDown) "計時器" else "碼錶" },
+                text = strings.localizeTimerLabel(item.label, item.isCountDown),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -2189,7 +2341,7 @@ private fun TimerExpanded(
             maxLines = 1,
             softWrap = false,
             style = islandTextStyle(
-                fontSize = 22.sp,
+                fontSize = timeFontSize,
                 fontWeight = FontWeight.Bold,
                 color = timerTint,
                 lineHeightMultiplier = 1.15f,
@@ -2204,7 +2356,7 @@ private fun TimerExpanded(
             modifier = Modifier.fillMaxWidth(),
         ) {
             ActionPillButton(
-                text = if (item.isPaused) "繼續" else "暫停",
+                text = if (item.isPaused) strings.resumeLabel else strings.pauseLabel,
                 icon = if (item.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                 background = AppleOrange.copy(alpha = 0.22f),
                 tint = AppleOrange,
@@ -2212,7 +2364,7 @@ private fun TimerExpanded(
                 onClick = onPauseResume,
             )
             ActionPillButton(
-                text = "+1 分",
+                text = strings.addMinuteShort,
                 icon = Icons.Filled.Add,
                 background = Color.White.copy(alpha = 0.12f),
                 tint = Color.White,
@@ -2220,7 +2372,7 @@ private fun TimerExpanded(
                 onClick = onAddMinute,
             )
             ActionPillButton(
-                text = "取消",
+                text = strings.cancelLabel,
                 icon = Icons.Filled.Close,
                 background = AppleRed.copy(alpha = 0.20f),
                 tint = AppleRed,
@@ -2251,6 +2403,7 @@ private fun TimerExpanded(
 private fun RecordingExpanded(
     activity: NotificationActivity,
     elapsedMs: Long,
+    strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
@@ -2268,14 +2421,14 @@ private fun RecordingExpanded(
                 .clip(CircleShape)
                 .background(AppleRed.copy(alpha = 0.20f)),
         ) {
-            Icon(Icons.Filled.Mic, contentDescription = "錄製中", tint = AppleRed, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.Mic, contentDescription = strings.cdRecording, tint = AppleRed, modifier = Modifier.size(24.dp))
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                text = activity.title.ifBlank { "錄製中" },
+                text = activity.title.ifBlank { strings.recordingDefault },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -2286,7 +2439,7 @@ private fun RecordingExpanded(
                 ),
             )
             Text(
-                text = "錄製進行中",
+                text = strings.recordingStatus,
                 maxLines = 1,
                 softWrap = false,
                 style = islandTextStyle(
@@ -2330,6 +2483,7 @@ private fun RecordingExpanded(
 @Composable
 private fun DownloadExpanded(
     activity: NotificationActivity,
+    strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
@@ -2357,7 +2511,7 @@ private fun DownloadExpanded(
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                text = activity.title.ifBlank { "下載中" },
+                text = activity.title.ifBlank { strings.downloadDefault },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
@@ -2438,6 +2592,7 @@ private fun LiveGenericExpanded(
     badgeIcon: ImageVector,
     badgeColor: Color,
     label: String,
+    strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
@@ -2507,7 +2662,7 @@ private fun LiveGenericExpanded(
             )
         }
         ActionPillButton(
-            text = "開啟",
+            text = strings.openButton,
             icon = Icons.AutoMirrored.Filled.OpenInNew,
             background = Color.White.copy(alpha = 0.12f),
             tint = Color.White,
@@ -2520,6 +2675,7 @@ private fun LiveGenericExpanded(
 @Composable
 private fun SystemEventExpanded(
     event: SystemEvent,
+    strings: AppStrings,
     onCollapse: () -> Unit,
 ) {
     when (event) {
@@ -2549,7 +2705,7 @@ private fun SystemEventExpanded(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = event.label,
+                        text = strings.localizeChargingLabel(event.label, event.plugged),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = islandTextStyle(
@@ -2560,7 +2716,7 @@ private fun SystemEventExpanded(
                         ),
                     )
                     Text(
-                        text = if (event.plugged) "電源已連接" else "使用電池中",
+                        text = if (event.plugged) strings.chargingPluggedDesc else strings.chargingBatteryDesc,
                         maxLines = 1,
                         softWrap = false,
                         style = islandTextStyle(
@@ -2607,7 +2763,7 @@ private fun SystemEventExpanded(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = if (event.connected) "已連線藍牙音訊" else "藍牙音訊已中斷",
+                        text = if (event.connected) strings.btConnectedTitle else strings.btDisconnectedTitle,
                         maxLines = 1,
                         softWrap = false,
                         style = islandTextStyle(
@@ -2659,9 +2815,9 @@ private fun SystemEventExpanded(
 
         is SystemEvent.RingerMode -> {
             val (icon, title, desc, color) = when (event.mode) {
-                RingerModeType.SILENT -> Quad(Icons.Filled.NotificationsOff, "靜音模式", "來電與通知已靜音", AppleRed)
-                RingerModeType.VIBRATE -> Quad(Icons.Filled.Vibration, "震動模式", "收到提醒時僅震動", AppleOrange)
-                RingerModeType.NORMAL -> Quad(Icons.Filled.NotificationsActive, "響鈴模式", "已恢復系統鈴聲", AppleGreen)
+                RingerModeType.SILENT -> Quad(Icons.Filled.NotificationsOff, strings.ringerSilentTitle, strings.ringerSilentDesc, AppleRed)
+                RingerModeType.VIBRATE -> Quad(Icons.Filled.Vibration, strings.ringerVibrateTitle, strings.ringerVibrateDesc, AppleOrange)
+                RingerModeType.NORMAL -> Quad(Icons.Filled.NotificationsActive, strings.ringerNormalTitle, strings.ringerNormalDesc, AppleGreen)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2714,7 +2870,7 @@ private fun SystemEventExpanded(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = "${event.label}時間到！",
+                        text = strings.timerDoneExpandedTitle(event.label),
                         maxLines = 1,
                         style = islandTextStyle(
                             fontSize = 16.sp,
@@ -2724,7 +2880,7 @@ private fun SystemEventExpanded(
                         ),
                     )
                     Text(
-                        text = "點擊收合提示",
+                        text = strings.timerDoneSub,
                         maxLines = 1,
                         style = islandTextStyle(
                             fontSize = 13.sp,
@@ -2735,7 +2891,7 @@ private fun SystemEventExpanded(
                     )
                 }
                 ActionPillButton(
-                    text = "知道了",
+                    text = strings.gotItButton,
                     icon = null,
                     background = AppleOrange,
                     tint = Color.Black,
@@ -2751,6 +2907,7 @@ private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, v
 @Composable
 private fun IdleHubExpanded(
     settings: IslandSettings,
+    strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
     nowMillis: Long,
@@ -2762,11 +2919,12 @@ private fun IdleHubExpanded(
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
-    val timeText = remember(nowMillis / 30_000L) {
-        SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date(nowMillis))
+    val locale = if (strings.isEnglish) Locale.US else Locale.TAIWAN
+    val timeText = remember(nowMillis / 30_000L, strings.isEnglish) {
+        SimpleDateFormat("HH:mm", locale).format(Date(nowMillis))
     }
-    val dateText = remember(nowMillis / 600_000L) {
-        SimpleDateFormat("M月d日 EEEE", Locale.TAIWAN).format(Date(nowMillis))
+    val dateText = remember(nowMillis / 600_000L, strings.isEnglish) {
+        SimpleDateFormat(strings.datePattern, locale).format(Date(nowMillis))
     }
 
     Row(
@@ -2877,7 +3035,7 @@ private fun IdleHubExpanded(
     ) {
         if (hasFlashlight) {
             ActionPillButton(
-                text = if (flashlightOn) "關閉燈" else "手電筒",
+                text = if (flashlightOn) strings.flashlightOnButton else strings.flashlightOffButton,
                 icon = Icons.Filled.FlashlightOn,
                 background = if (flashlightOn) AppleOrange else Color.White.copy(alpha = 0.12f),
                 tint = if (flashlightOn) Color.Black else Color.White,
@@ -2886,7 +3044,7 @@ private fun IdleHubExpanded(
             )
         }
         ActionPillButton(
-            text = "5 分計時",
+            text = strings.quickTimer5MinButton,
             icon = Icons.Filled.Timer,
             background = Color.White.copy(alpha = 0.12f),
             tint = AppleOrange,
@@ -2894,7 +3052,7 @@ private fun IdleHubExpanded(
             onClick = { onQuickStartTimer(5) },
         )
         ActionPillButton(
-            text = "設定",
+            text = strings.settingsButton,
             icon = Icons.Filled.Settings,
             background = Color.White.copy(alpha = 0.12f),
             tint = AppleCyan,
@@ -2916,6 +3074,7 @@ private fun ArtworkAvatar(
     cornerRadius: Dp,
     rotating: Boolean,
     accentColor: Color,
+    strings: AppStrings,
 ) {
     val spinTransition = rememberInfiniteTransition(label = "artSpin")
     val spinAngle by spinTransition.animateFloat(
@@ -2933,7 +3092,7 @@ private fun ArtworkAvatar(
     if (chosen != null) {
         Image(
             painter = BitmapPainter(chosen.asImageBitmap()),
-            contentDescription = "封面",
+            contentDescription = strings.cdArtwork,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(size)
@@ -2952,7 +3111,7 @@ private fun ArtworkAvatar(
         ) {
             Icon(
                 imageVector = Icons.Filled.MusicNote,
-                contentDescription = "音樂",
+                contentDescription = strings.cdMusic,
                 tint = accentColor,
                 modifier = Modifier.size(size * 0.58f),
             )

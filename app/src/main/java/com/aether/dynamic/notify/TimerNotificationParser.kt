@@ -42,69 +42,86 @@ object TimerNotificationParser {
         "暫停", "pause",
     )
 
-    private val HMS_REGEX = Regex("""(?<!\d)(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,2}))?(?!\d)""")
-    private val MS_REGEX = Regex("""(?<!\d)(\d{1,3}):(\d{2})(?:\.(\d{1,2}))?(?!\d)""")
-    private val VERBAL_ZH_REGEX = Regex(
-        """(?:(\d+)\s*(?:小時|時|hr|h)\s*)?(?:(\d+)\s*(?:分鐘|分|min|m)\s*)?(?:(\d+)\s*(?:秒鐘|秒|sec|s))""",
+    private val HMS_REGEX = Regex("""(?<!\d)(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(?!\d)""")
+    private val MS_REGEX = Regex("""(?<!\d)(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?(?!\d)""")
+    private val VERBAL_DURATION_REGEX = Regex(
+        """(?<![a-zA-Z\d])(?:(\d+)\s*(?:小時|時|hours?|hrs?|h)(?![a-zA-Z]))?\s*(?:(\d+)\s*(?:分鐘|分|minutes?|mins?|m)(?![a-zA-Z]))?\s*(?:(\d+)\s*(?:秒鐘|秒|seconds?|secs?|s)(?![a-zA-Z]))?""",
         RegexOption.IGNORE_CASE,
     )
-    private val PURE_TIME_REGEX = Regex("""^[\d\s:.,./\-hms小時分秒鐘]+$""", RegexOption.IGNORE_CASE)
+    private val PURE_TIME_REGEX = Regex(
+        """^[\d\s:.,./\-hms小時分秒鐘hoursminsec]+$""",
+        RegexOption.IGNORE_CASE,
+    )
 
-    /** 從通知文字解析時間長度（毫秒），排除上午/下午鬧鐘時間 */
-    fun parseDurationMs(raw: String): Long? {
-        val text = raw.trim()
-        if (text.isEmpty()) return null
-        val lower = text.lowercase()
+    private fun parseFracMillis(frac: String): Long = when (frac.length) {
+        1 -> (frac.toLongOrNull() ?: 0L) * 100L
+        2 -> (frac.toLongOrNull() ?: 0L) * 10L
+        3 -> frac.toLongOrNull() ?: 0L
+        else -> 0L
+    }
+
+    private fun isIgnoredWallClock(raw: String): Boolean {
+        val lower = raw.trim().lowercase()
         val hasExplicitTimerHint = COUNTDOWN_HINTS.any { lower.contains(it) } ||
             STOPWATCH_HINTS.any { lower.contains(it) }
-        if (!hasExplicitTimerHint && WALL_CLOCK_MARKERS.any { lower.contains(it) }) {
-            return null
-        }
+        return !hasExplicitTimerHint && WALL_CLOCK_MARKERS.any { lower.contains(it) }
+    }
 
+    private fun parseColonDurationMs(raw: String): Long? {
+        val text = raw.trim()
+        if (text.isEmpty() || isIgnoredWallClock(text)) return null
         HMS_REGEX.find(text)?.let { m ->
             val h = m.groupValues[1].toLongOrNull() ?: return@let
             val min = m.groupValues[2].toLongOrNull() ?: return@let
             val s = m.groupValues[3].toLongOrNull() ?: return@let
             if (min in 0..59 && s in 0..59) {
-                val fracMs = m.groupValues[4].let { f ->
-                    when (f.length) {
-                        1 -> (f.toLongOrNull() ?: 0L) * 100L
-                        2 -> (f.toLongOrNull() ?: 0L) * 10L
-                        else -> 0L
-                    }
-                }
-                return ((h * 3600L + min * 60L + s) * 1000L) + fracMs
+                return ((h * 3600L + min * 60L + s) * 1000L) + parseFracMillis(m.groupValues[4])
             }
         }
-
         MS_REGEX.find(text)?.let { m ->
             val min = m.groupValues[1].toLongOrNull() ?: return@let
             val s = m.groupValues[2].toLongOrNull() ?: return@let
             if (s in 0..59) {
-                val fracMs = m.groupValues[3].let { f ->
-                    when (f.length) {
-                        1 -> (f.toLongOrNull() ?: 0L) * 100L
-                        2 -> (f.toLongOrNull() ?: 0L) * 10L
-                        else -> 0L
-                    }
-                }
-                return ((min * 60L + s) * 1000L) + fracMs
+                return ((min * 60L + s) * 1000L) + parseFracMillis(m.groupValues[3])
             }
         }
+        return null
+    }
 
-        VERBAL_ZH_REGEX.findAll(text).forEach { m ->
+    private fun parseVerbalDurationMs(raw: String, requireSeconds: Boolean): Long? {
+        val text = raw.trim()
+        if (text.isEmpty() || isIgnoredWallClock(text)) return null
+        VERBAL_DURATION_REGEX.findAll(text).forEach { m ->
+            val hasH = m.groupValues[1].isNotEmpty()
+            val hasM = m.groupValues[2].isNotEmpty()
+            val hasS = m.groupValues[3].isNotEmpty()
+            if (!hasH && !hasM && !hasS) return@forEach
+            if (requireSeconds && !hasS) return@forEach
             val h = m.groupValues[1].toLongOrNull() ?: 0L
             val min = m.groupValues[2].toLongOrNull() ?: 0L
             val s = m.groupValues[3].toLongOrNull() ?: 0L
-            val matchedAny = m.groupValues[1].isNotEmpty() ||
-                m.groupValues[2].isNotEmpty() ||
-                m.groupValues[3].isNotEmpty()
             val total = (h * 3600L + min * 60L + s) * 1000L
-            if (matchedAny && total >= 0L && (h > 0 || min > 0 || s > 0 || text.contains("0"))) {
+            if (total > 0L || (hasS && s == 0L)) {
                 return total
             }
         }
         return null
+    }
+
+    /** 從多個候選文字優先挑選最精確的時間長度（冒號秒數 > 口語含秒 > 口語僅時/分） */
+    fun parseBestDurationMs(candidates: List<String>): Long? {
+        candidates.firstNotNullOfOrNull { parseColonDurationMs(it) }?.let { return it }
+        candidates.firstNotNullOfOrNull { parseVerbalDurationMs(it, requireSeconds = true) }?.let { return it }
+        return candidates.firstNotNullOfOrNull { parseVerbalDurationMs(it, requireSeconds = false) }
+    }
+
+    /** 從通知文字解析時間長度（毫秒），排除上午/下午鬧鐘時間 */
+    fun parseDurationMs(raw: String): Long? {
+        val text = raw.trim()
+        if (text.isEmpty() || isIgnoredWallClock(text)) return null
+        return parseColonDurationMs(text)
+            ?: parseVerbalDurationMs(text, requireSeconds = true)
+            ?: parseVerbalDurationMs(text, requireSeconds = false)
     }
 
     /** 判斷計時器 / 碼錶是否處於暫停狀態 */
@@ -184,6 +201,7 @@ object TimerNotificationParser {
         val effectiveBaseEpoch = when {
             rvChronometerBaseEpoch > 0L -> rvChronometerBaseEpoch
             usesChronometer && notificationWhen > 0L -> notificationWhen
+            notificationWhen > nowMillis + 1_500L -> notificationWhen
             else -> 0L
         }
 
@@ -209,7 +227,7 @@ object TimerNotificationParser {
             nowMillis = nowMillis,
         )
 
-        val parsedDurationMs = candidates.firstNotNullOfOrNull { parseDurationMs(it) }
+        val parsedDurationMs = parseBestDurationMs(candidates)
 
         val resolvedIsCountDown: Boolean
         val usesLiveClock: Boolean
@@ -234,9 +252,10 @@ object TimerNotificationParser {
 
             !isPaused && parsedDurationMs != null -> {
                 resolvedIsCountDown = initialIsCountDown
-                val reference = postedAtMillis.takeIf { it > 0L } ?: nowMillis
+                val reference = postedAtMillis.takeIf { it > 0L && it <= nowMillis } ?: nowMillis
                 baseTimeMillis = if (resolvedIsCountDown) {
-                    reference + parsedDurationMs
+                    val candidate = reference + parsedDurationMs
+                    if (candidate > nowMillis) candidate else nowMillis + parsedDurationMs
                 } else {
                     (reference - parsedDurationMs).coerceAtLeast(1L)
                 }

@@ -82,6 +82,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aether.dynamic.island.ActivityKind
 import com.aether.dynamic.island.AnimationStyle
+import com.aether.dynamic.island.AppLanguage
 import com.aether.dynamic.island.DeviceCutoutDetector
 import com.aether.dynamic.island.DeviceCutoutProfile
 import com.aether.dynamic.island.IdleStyle
@@ -108,12 +109,14 @@ import com.aether.dynamic.ui.AetherNavyBg
 import com.aether.dynamic.ui.AetherNavyCard
 import com.aether.dynamic.ui.AetherNavySurface
 import com.aether.dynamic.ui.AppPickerSheet
+import com.aether.dynamic.ui.AppStrings
 import com.aether.dynamic.ui.AppleBlue
 import com.aether.dynamic.ui.AppleGreen
 import com.aether.dynamic.ui.AppleOrange
 import com.aether.dynamic.ui.AppleRed
 import com.aether.dynamic.ui.MarkdownText
 import com.aether.dynamic.ui.OledCardBorder
+import com.aether.dynamic.ui.Strings
 import com.aether.dynamic.update.AppUpdater
 import com.aether.dynamic.update.ReleaseInfo
 import com.aether.dynamic.util.Format
@@ -136,24 +139,46 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class ControlTab(val label: String, val icon: ImageVector) {
-    HOME("控制台", Icons.Filled.Dashboard),
-    APPS("應用", Icons.Filled.Apps),
-    APPEARANCE("外觀", Icons.Filled.AutoAwesome),
-    BEHAVIOR("互動", Icons.Filled.TouchApp),
+private enum class ControlTab(val icon: ImageVector) {
+    HOME(Icons.Filled.Dashboard),
+    APPS(Icons.Filled.Apps),
+    APPEARANCE(Icons.Filled.AutoAwesome),
+    BEHAVIOR(Icons.Filled.TouchApp),
 }
 
-private enum class DemoScene(val label: String) {
-    IDLE("待機"),
-    MUSIC("音樂"),
-    SPLIT("雙活動"),
-    NOTIFICATION("通知回覆"),
-    CALL("來電"),
-    CHARGING("充電"),
-    BLUETOOTH("藍牙耳機"),
-    TIMER("計時器"),
-    NAV("導航"),
-    DOWNLOAD("下載"),
+private fun ControlTab.label(strings: AppStrings): String = when (this) {
+    ControlTab.HOME -> strings.tabHome
+    ControlTab.APPS -> strings.tabApps
+    ControlTab.APPEARANCE -> strings.tabAppearance
+    ControlTab.BEHAVIOR -> strings.tabBehavior
+}
+
+private enum class DemoScene {
+    IDLE,
+    MUSIC,
+    SPLIT,
+    NOTIFICATION,
+    CALL,
+    CHARGING,
+    BLUETOOTH,
+    TIMER,
+    STOPWATCH,
+    NAV,
+    DOWNLOAD,
+}
+
+private fun DemoScene.label(strings: AppStrings): String = when (this) {
+    DemoScene.IDLE -> strings.sceneIdle
+    DemoScene.MUSIC -> strings.sceneMusic
+    DemoScene.SPLIT -> strings.sceneSplit
+    DemoScene.NOTIFICATION -> strings.sceneNotification
+    DemoScene.CALL -> strings.sceneCall
+    DemoScene.CHARGING -> strings.sceneCharging
+    DemoScene.BLUETOOTH -> strings.sceneBluetooth
+    DemoScene.TIMER -> strings.sceneTimer
+    DemoScene.STOPWATCH -> strings.sceneStopwatch
+    DemoScene.NAV -> strings.sceneNav
+    DemoScene.DOWNLOAD -> strings.sceneDownload
 }
 
 @Composable
@@ -161,6 +186,7 @@ private fun ControlCenterApp() {
     val context = LocalContext.current
     val hostView = LocalView.current
     val settings by IslandBus.settings.collectAsState()
+    val strings = remember(settings.language) { Strings.of(settings.language) }
     val serviceRunning by IslandBus.serviceRunning.collectAsState()
     val accessibilityActive by IslandBus.accessibilityActive.collectAsState()
     val battery by IslandBus.batteryPercent.collectAsState()
@@ -247,11 +273,12 @@ private fun ControlCenterApp() {
                 modifier = Modifier.navigationBarsPadding(),
             ) {
                 ControlTab.entries.forEach { tab ->
+                    val tabLabel = tab.label(strings)
                     NavigationBarItem(
                         selected = currentTab == tab,
                         onClick = { currentTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 11.5.sp) },
+                        icon = { Icon(tab.icon, contentDescription = tabLabel) },
+                        label = { Text(tabLabel, fontSize = 11.5.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = AppleBlue,
                             selectedTextColor = AppleBlue,
@@ -278,6 +305,7 @@ private fun ControlCenterApp() {
             when (currentTab) {
                 ControlTab.HOME -> HomeTab(
                     settings = settings,
+                    strings = strings,
                     serviceRunning = serviceRunning,
                     accessibilityActive = accessibilityActive,
                     overlayGranted = overlayGranted,
@@ -307,11 +335,13 @@ private fun ControlCenterApp() {
 
                 ControlTab.APPS -> AppsTab(
                     settings = settings,
+                    strings = strings,
                     onUpdateSettings = ::updateSettings,
                 )
 
                 ControlTab.APPEARANCE -> AppearanceTab(
                     settings = settings,
+                    strings = strings,
                     batteryPercent = if (battery >= 0) battery else 84,
                     isCharging = isCharging,
                     onUpdateSettings = ::updateSettings,
@@ -319,6 +349,7 @@ private fun ControlCenterApp() {
 
                 ControlTab.BEHAVIOR -> BehaviorTab(
                     settings = settings,
+                    strings = strings,
                     onUpdateSettings = ::updateSettings,
                 )
             }
@@ -333,6 +364,7 @@ private fun ControlCenterApp() {
 @Composable
 private fun HomeTab(
     settings: IslandSettings,
+    strings: AppStrings,
     serviceRunning: Boolean,
     accessibilityActive: Boolean,
     overlayGranted: Boolean,
@@ -373,7 +405,7 @@ private fun HomeTab(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "全 App 喚醒 · Apple 液態動態島 · Pro 功能全開",
+                    text = strings.headerSubtitle,
                     color = Color.White.copy(alpha = 0.62f),
                     fontSize = 12.sp,
                 )
@@ -393,7 +425,7 @@ private fun HomeTab(
                         .background(if (running) AppleGreen else Color.White.copy(alpha = 0.45f))
                 )
                 Text(
-                    text = if (running) "運作中" else "待命",
+                    text = if (running) strings.statusRunning else strings.statusStandby,
                     color = if (running) AppleGreen else Color.White.copy(alpha = 0.75f),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -401,14 +433,14 @@ private fun HomeTab(
             }
         }
 
-        // 主控啟動卡（確保「啟動動態島」在首屏無需捲動即完全可見）
+        // 主控啟動卡（確保啟動按鈕在首屏無需捲動即完全可見）
         GlassCard {
             Text(
                 text = when {
-                    running && accessibilityActive -> "動態島運作中（鎖屏與狀態列增強模式）"
-                    running -> "動態島運作中"
-                    !canStart -> "請先授權下方「懸浮窗權限」即可啟動"
-                    else -> "準備就緒，點擊啟動頂部膠囊"
+                    running && accessibilityActive -> strings.controlRunningEnhanced
+                    running -> strings.controlRunning
+                    !canStart -> strings.controlNeedPermission
+                    else -> strings.controlReady
                 },
                 color = Color.White,
                 fontSize = 14.5.sp,
@@ -426,7 +458,7 @@ private fun HomeTab(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("啟動動態島", fontWeight = FontWeight.SemiBold)
+                    Text(strings.startButton, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onStop,
@@ -435,7 +467,7 @@ private fun HomeTab(
                     border = BorderStroke(1.dp, if (stopEnabled) AppleRed.copy(alpha = 0.55f) else OledCardBorder),
                     modifier = Modifier.weight(0.7f),
                 ) {
-                    Text("停止", color = if (stopEnabled) Color.White else Color.White.copy(alpha = 0.38f))
+                    Text(strings.stopButton, color = if (stopEnabled) Color.White else Color.White.copy(alpha = 0.38f))
                 }
             }
         }
@@ -443,16 +475,18 @@ private fun HomeTab(
         // 互動式即時動態島沙盒（可在 App 內直接體驗 Apple 液態展開與特效）
         InteractiveSandboxCard(
             settings = settings,
+            strings = strings,
             batteryPercent = batteryPercent,
             isCharging = isCharging,
         )
 
         // 權限清單
-        GlassCard(title = "權限與增強設定") {
+        GlassCard(title = strings.permissionsTitle) {
             PermissionChecklistRow(
-                title = "懸浮窗權限（必備）",
-                description = "讓動態島浮在所有 App 上方",
+                title = strings.permOverlayTitle,
+                description = strings.permOverlayDesc,
                 granted = overlayGranted,
+                strings = strings,
                 onClick = {
                     context.startActivity(
                         Intent(
@@ -463,25 +497,28 @@ private fun HomeTab(
                 },
             )
             PermissionChecklistRow(
-                title = "通知存取權（必備）",
-                description = "讓所有 App 通知、音樂、導航、計時器都能喚醒動態島",
+                title = strings.permNotifAccessTitle,
+                description = strings.permNotifAccessDesc,
                 granted = notificationGranted,
+                strings = strings,
                 onClick = {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 },
             )
             PermissionChecklistRow(
-                title = "進階鎖屏覆蓋（選配 · 無障礙）",
-                description = "蓋過系統狀態列與鎖定畫面；僅繪製懸浮層，不讀取螢幕內容",
+                title = strings.permAccessibilityTitle,
+                description = strings.permAccessibilityDesc,
                 granted = accessibilityGranted,
+                strings = strings,
                 onClick = {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 },
             )
             PermissionChecklistRow(
-                title = "電池最佳化白名單（建議）",
-                description = "避免系統在背景殺掉動態島服務",
+                title = strings.permBatteryTitle,
+                description = strings.permBatteryDesc,
                 granted = batteryIgnored,
+                strings = strings,
                 onClick = {
                     runCatching {
                         context.startActivity(
@@ -497,9 +534,10 @@ private fun HomeTab(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PermissionChecklistRow(
-                    title = "通知顯示權限",
-                    description = "顯示前景服務運作中常駐通知",
+                    title = strings.permPostNotifTitle,
+                    description = strings.permPostNotifDesc,
                     granted = postNotifGranted,
+                    strings = strings,
                     onClick = {
                         (context as? ComponentActivity)?.let {
                             ActivityCompat.requestPermissions(
@@ -513,9 +551,10 @@ private fun HomeTab(
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 PermissionChecklistRow(
-                    title = "藍牙耳機權限（選配）",
-                    description = "連線藍牙耳機時顯示 AirPods 風格彈窗與電量",
+                    title = strings.permBtTitle,
+                    description = strings.permBtDesc,
                     granted = btGranted,
+                    strings = strings,
                     onClick = {
                         (context as? ComponentActivity)?.let {
                             ActivityCompat.requestPermissions(
@@ -530,14 +569,13 @@ private fun HomeTab(
         }
 
         // 內建倒數計時器
-        GlassCard(title = "快速倒數計時器") {
+        GlassCard(title = strings.quickTimerTitle) {
             var remainingText by remember { mutableStateOf("") }
-            LaunchedEffect(timer.endAtMillis, timer.isPaused, timer.pausedRemainingMs) {
+            LaunchedEffect(timer.endAtMillis, timer.isPaused, timer.pausedRemainingMs, strings.isEnglish) {
                 while (true) {
                     val rem = timer.remainingAt(System.currentTimeMillis())
                     remainingText = if (rem > 0L) {
-                        val suffix = if (timer.isPaused) "（已暫停）" else ""
-                        "剩餘 ${Format.durationWithHours(rem)}$suffix"
+                        strings.timerRemainingText(Format.durationWithHours(rem), timer.isPaused)
                     } else ""
                     if (rem <= 0L || timer.isPaused) break
                     delay(400)
@@ -560,13 +598,13 @@ private fun HomeTab(
                                 TimerState(
                                     endAtMillis = System.currentTimeMillis() + total,
                                     totalMs = total,
-                                    label = "$mins 分鐘倒數",
+                                    label = strings.quickTimerLabel(mins),
                                 )
                             )
                             if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
                             IslandService.startIfEnabled(context)
                         },
-                        label = { Text("$mins 分") },
+                        label = { Text(strings.quickTimerChip(mins)) },
                     )
                 }
             }
@@ -574,13 +612,13 @@ private fun HomeTab(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { IslandBus.pauseOrResumeTimer() }) {
-                        Text(if (timer.isPaused) "繼續" else "暫停")
+                        Text(if (timer.isPaused) strings.resumeLabel else strings.pauseLabel)
                     }
                     OutlinedButton(onClick = { IslandBus.addOneMinuteToTimer() }) {
-                        Text("+1 分鐘")
+                        Text(strings.addMinuteLong)
                     }
                     OutlinedButton(onClick = { IslandBus.setTimer(TimerState()) }) {
-                        Text("取消", color = AppleRed)
+                        Text(strings.cancelLabel, color = AppleRed)
                     }
                 }
             }
@@ -593,6 +631,7 @@ private fun HomeTab(
 @Composable
 private fun InteractiveSandboxCard(
     settings: IslandSettings,
+    strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
 ) {
@@ -604,8 +643,15 @@ private fun InteractiveSandboxCard(
     var demoFlash by remember { mutableStateOf(false) }
     var demoSelectedId by remember { mutableStateOf<String?>(null) }
     var demoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var demoStopwatchBase by remember { mutableLongStateOf(System.currentTimeMillis() - 18_420L) }
+    var demoTimerEnd by remember { mutableLongStateOf(System.currentTimeMillis() + 158_000L) }
 
     LaunchedEffect(scene, demoPlaying) {
+        if (scene == DemoScene.STOPWATCH) {
+            demoStopwatchBase = System.currentTimeMillis() - 18_420L
+        } else if (scene == DemoScene.TIMER || scene == DemoScene.SPLIT) {
+            demoTimerEnd = System.currentTimeMillis() + 158_000L
+        }
         while (true) {
             demoNow = System.currentTimeMillis()
             if (demoPlaying && (scene == DemoScene.MUSIC || scene == DemoScene.SPLIT)) {
@@ -615,7 +661,17 @@ private fun InteractiveSandboxCard(
         }
     }
 
-    val demoState = remember(scene, demoPlaying, demoPosMs, demoNow, demoSelectedId, settings.twoPopupsEnabled) {
+    val demoState = remember(
+        scene,
+        demoPlaying,
+        demoPosMs,
+        demoNow,
+        demoSelectedId,
+        settings.twoPopupsEnabled,
+        strings,
+        demoStopwatchBase,
+        demoTimerEnd,
+    ) {
         buildDemoDisplayState(
             scene = scene,
             playing = demoPlaying,
@@ -624,10 +680,13 @@ private fun InteractiveSandboxCard(
             batteryPercent = batteryPercent,
             selectedId = demoSelectedId,
             twoPopups = settings.twoPopupsEnabled,
+            strings = strings,
+            stopwatchBaseMillis = demoStopwatchBase,
+            timerEndMillis = demoTimerEnd,
         )
     }
 
-    GlassCard(title = "即時互動預覽（可點擊 / 長按 / 滑動）") {
+    GlassCard(title = strings.sandboxTitle) {
         Box(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
@@ -673,7 +732,7 @@ private fun InteractiveSandboxCard(
                 onPrevious = { demoPosMs = 0L },
                 onSeekTo = { demoPosMs = it },
                 onPauseResumeTimer = {},
-                onAddMinuteTimer = {},
+                onAddMinuteTimer = { demoTimerEnd += 60_000L },
                 onCancelTimer = { scene = DemoScene.IDLE; demoExpanded = false },
                 onTriggerAction = { _, _ -> demoExpanded = false },
                 onSendQuickReply = { _, _, _ -> demoReplyKey = null; demoExpanded = false },
@@ -698,7 +757,7 @@ private fun InteractiveSandboxCard(
                         demoSelectedId = null
                         demoReplyKey = null
                     },
-                    label = { Text(entry.label, fontSize = 12.sp) },
+                    label = { Text(entry.label(strings), fontSize = 12.sp) },
                 )
             }
         }
@@ -713,6 +772,9 @@ private fun buildDemoDisplayState(
     batteryPercent: Int,
     selectedId: String?,
     twoPopups: Boolean,
+    strings: AppStrings,
+    stopwatchBaseMillis: Long,
+    timerEndMillis: Long,
 ): IslandDisplayState {
     val music = IslandItem.MusicItem(
         MediaState(
@@ -728,11 +790,21 @@ private fun buildDemoDisplayState(
     )
     val timerItem = IslandItem.TimerItem(
         id = "demo:timer",
-        label = "手沖咖啡",
-        remainingMs = 158_000L,
+        label = strings.demoTimerLabel,
+        remainingMs = (timerEndMillis - nowMillis).coerceAtLeast(0L),
         totalMs = 240_000L,
         isPaused = false,
         isCountDown = true,
+        liveBaseTimeMillis = timerEndMillis,
+    )
+    val stopwatchItem = IslandItem.TimerItem(
+        id = "demo:stopwatch",
+        label = strings.demoStopwatchLabel,
+        remainingMs = (nowMillis - stopwatchBaseMillis).coerceAtLeast(0L),
+        totalMs = 0L,
+        isPaused = false,
+        isCountDown = false,
+        liveBaseTimeMillis = stopwatchBaseMillis,
     )
     val replyNotif = IslandItem.NotificationItem(
         NotificationActivity(
@@ -740,12 +812,12 @@ private fun buildDemoDisplayState(
             packageName = "jp.naver.line.android",
             appLabel = "LINE",
             kind = ActivityKind.NOTIFICATION,
-            title = "林小宇",
-            text = "晚上 7 點老地方見！順便幫我帶杯拿鐵 ☕",
+            title = strings.demoMsgTitle,
+            text = strings.demoMsgBody,
             accentColor = 0xFF30D158.toInt(),
             actions = listOf(
-                NotificationActionItem(0, "回覆", null, "reply", "輸入訊息…", hasRemoteInput = true),
-                NotificationActionItem(1, "已讀", null),
+                NotificationActionItem(0, strings.demoReplyAction, null, "reply", strings.demoReplyHint, hasRemoteInput = true),
+                NotificationActionItem(1, strings.demoMarkReadAction, null),
             ),
             postedAtMillis = nowMillis - 30_000L,
         )
@@ -754,17 +826,17 @@ private fun buildDemoDisplayState(
         NotificationActivity(
             key = "demo:call",
             packageName = "com.android.dialer",
-            appLabel = "電話",
+            appLabel = strings.demoCallApp,
             kind = ActivityKind.CALL,
-            title = "陳建宏",
-            text = "行動電話",
+            title = strings.demoCallTitle,
+            text = strings.demoCallText,
             accentColor = 0xFF30D158.toInt(),
             isOngoing = true,
             usesChronometer = true,
             baseTimeMillis = nowMillis - 76_000L,
             actions = listOf(
-                NotificationActionItem(0, "掛斷", null),
-                NotificationActionItem(1, "接聽", null),
+                NotificationActionItem(0, strings.demoDecline, null),
+                NotificationActionItem(1, strings.demoAnswer, null),
             ),
             postedAtMillis = nowMillis - 76_000L,
         )
@@ -773,10 +845,10 @@ private fun buildDemoDisplayState(
         NotificationActivity(
             key = "demo:nav",
             packageName = "com.google.android.apps.maps",
-            appLabel = "Google 地圖",
+            appLabel = strings.demoNavApp,
             kind = ActivityKind.NAVIGATION,
-            title = "300 公尺後右轉",
-            text = "信義路五段 · 預計 12 分鐘抵達",
+            title = strings.demoNavTitle,
+            text = strings.demoNavText,
             accentColor = 0xFF0A84FF.toInt(),
             isOngoing = true,
             postedAtMillis = nowMillis - 120_000L,
@@ -788,8 +860,8 @@ private fun buildDemoDisplayState(
             packageName = "com.android.chrome",
             appLabel = "Chrome",
             kind = ActivityKind.DOWNLOAD,
-            title = "AetherDynamic-v0.2.apk",
-            text = "正在下載 · 剩餘 8 秒",
+            title = "AetherDynamic-v0.2.6.apk",
+            text = strings.demoDlText,
             accentColor = 0xFF22D3EE.toInt(),
             isOngoing = true,
             progress = 68,
@@ -806,7 +878,7 @@ private fun buildDemoDisplayState(
         DemoScene.CALL -> listOf(callItem)
         DemoScene.CHARGING -> listOf(
             IslandItem.SystemEventItem(
-                SystemEvent.Charging(batteryPercent, true, "MagSafe 快速充電", 0xFF30D158.toInt(), nowMillis + 60_000L),
+                SystemEvent.Charging(batteryPercent, true, strings.demoChargingLabel, 0xFF30D158.toInt(), nowMillis + 60_000L),
                 0xFF30D158.toInt(),
             )
         )
@@ -817,6 +889,7 @@ private fun buildDemoDisplayState(
             )
         )
         DemoScene.TIMER -> listOf(timerItem)
+        DemoScene.STOPWATCH -> listOf(stopwatchItem)
         DemoScene.NAV -> listOf(navItem)
         DemoScene.DOWNLOAD -> listOf(dlItem)
     }
@@ -853,6 +926,7 @@ private fun buildDemoDisplayState(
 @Composable
 private fun AppsTab(
     settings: IslandSettings,
+    strings: AppStrings,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
 ) {
     var showAppPicker by remember { mutableStateOf(false) }
@@ -865,16 +939,16 @@ private fun AppsTab(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("應用與即時動態", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("預設支援手機上所有 App 喚醒動態島，也能自行設定黑名單 / 白名單", color = Color.White.copy(alpha = 0.6f), fontSize = 12.5.sp)
+        Text(strings.appsTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.appsSubtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.5.sp)
 
-        GlassCard(title = "全 App 喚醒設定") {
+        GlassCard(title = strings.allAppsCardTitle) {
             ToggleRow(
-                title = "所有 App 都能喚醒動態島",
+                title = strings.allAppsToggleTitle,
                 description = if (settings.allAppsEnabled) {
-                    "已開啟（僅排除黑名單中的 ${settings.blockedPackages.size} 個 App）"
+                    strings.allAppsEnabledDesc(settings.blockedPackages.size)
                 } else {
-                    "白名單模式（僅允許 ${settings.allowedPackages.size} 個 App）"
+                    strings.allAppsDisabledDesc(settings.allowedPackages.size)
                 },
                 checked = settings.allAppsEnabled,
             ) { onUpdateSettings { s -> s.copy(allAppsEnabled = it) } }
@@ -886,52 +960,52 @@ private fun AppsTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    if (settings.allAppsEnabled) "管理黑名單（排除特定 App）"
-                    else "選擇允許喚醒的 App 白名單"
+                    if (settings.allAppsEnabled) strings.manageBlocklistButton
+                    else strings.manageAllowlistButton
                 )
             }
         }
 
-        GlassCard(title = "即時動態（Live Activities）") {
-            ToggleRow("音樂與媒體", "封面、歌名、6 柱彩色波形與可拖曳進度條", settings.musicEnabled) {
+        GlassCard(title = strings.liveActivitiesTitle) {
+            ToggleRow(strings.liveMusicTitle, strings.liveMusicDesc, settings.musicEnabled) {
                 onUpdateSettings { s -> s.copy(musicEnabled = it) }
             }
-            ToggleRow("所有通知彈出", "支援 MessagingStyle、大圖與快捷回覆", settings.notificationsEnabled) {
+            ToggleRow(strings.liveNotifTitle, strings.liveNotifDesc, settings.notificationsEnabled) {
                 onUpdateSettings { s -> s.copy(notificationsEnabled = it) }
             }
-            ToggleRow("持續性即時動態", "外送進度、錄音/錄影、常駐工具等", settings.ongoingLiveActivitiesEnabled) {
+            ToggleRow(strings.liveOngoingTitle, strings.liveOngoingDesc, settings.ongoingLiveActivitiesEnabled) {
                 onUpdateSettings { s -> s.copy(ongoingLiveActivitiesEnabled = it) }
             }
-            ToggleRow("來電與通話計時", "來電接聽/掛斷按鈕與即時通話秒數", settings.callLiveEnabled) {
+            ToggleRow(strings.liveCallTitle, strings.liveCallDesc, settings.callLiveEnabled) {
                 onUpdateSettings { s -> s.copy(callLiveEnabled = it) }
             }
-            ToggleRow("計時器 / 碼錶", "支援內建與系統時鐘 App 倒數", settings.timerEnabled) {
+            ToggleRow(strings.liveTimerTitle, strings.liveTimerDesc, settings.timerEnabled) {
                 onUpdateSettings { s -> s.copy(timerEnabled = it) }
             }
-            ToggleRow("地圖導航", "Google 地圖 / Waze 轉彎指示與預計抵達", settings.navigationLiveEnabled) {
+            ToggleRow(strings.liveNavTitle, strings.liveNavDesc, settings.navigationLiveEnabled) {
                 onUpdateSettings { s -> s.copy(navigationLiveEnabled = it) }
             }
-            ToggleRow("下載與上傳進度", "動態顯示百分比與進度環", settings.downloadLiveEnabled) {
+            ToggleRow(strings.liveDownloadTitle, strings.liveDownloadDesc, settings.downloadLiveEnabled) {
                 onUpdateSettings { s -> s.copy(downloadLiveEnabled = it) }
             }
         }
 
-        GlassCard(title = "系統事件彈窗") {
-            ToggleRow("充電 / 快充 / 低電量 / 充飽", "MagSafe 風格綠色充電環與電量提示", settings.chargingEnabled) {
+        GlassCard(title = strings.systemEventsTitle) {
+            ToggleRow(strings.sysChargingTitle, strings.sysChargingDesc, settings.chargingEnabled) {
                 onUpdateSettings { s -> s.copy(chargingEnabled = it) }
             }
-            ToggleRow("藍牙耳機連線", "AirPods 風格彈窗與耳機電量環", settings.bluetoothEventsEnabled) {
+            ToggleRow(strings.sysBluetoothTitle, strings.sysBluetoothDesc, settings.bluetoothEventsEnabled) {
                 onUpdateSettings { s -> s.copy(bluetoothEventsEnabled = it) }
             }
-            ToggleRow("靜音 / 震動 / 響鈴切換", "比照 iPhone 靜音鍵動畫提示", settings.ringerEventsEnabled) {
+            ToggleRow(strings.sysRingerTitle, strings.sysRingerDesc, settings.ringerEventsEnabled) {
                 onUpdateSettings { s -> s.copy(ringerEventsEnabled = it) }
             }
         }
 
-        GlassCard(title = "待機快捷最愛 App（最多 5 個）") {
+        GlassCard(title = strings.favoritesCardTitle) {
             Text(
-                text = if (settings.favoritePackages.isEmpty()) "展開待機膠囊時可一鍵啟動最愛 App"
-                else "已選擇 ${settings.favoritePackages.size} 個快捷 App",
+                text = if (settings.favoritePackages.isEmpty()) strings.favoritesEmptyDesc
+                else strings.favoritesSelectedDesc(settings.favoritePackages.size),
                 color = Color.White.copy(alpha = 0.65f),
                 fontSize = 12.5.sp,
             )
@@ -941,7 +1015,7 @@ private fun AppsTab(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("設定快捷啟動 App")
+                Text(strings.favoritesButton)
             }
         }
 
@@ -950,9 +1024,10 @@ private fun AppsTab(
 
     if (showAppPicker) {
         AppPickerSheet(
-            title = if (settings.allAppsEnabled) "管理黑名單" else "選擇白名單",
-            subtitle = if (settings.allAppsEnabled) "勾選的 App 將不會喚醒動態島" else "只有勾選的 App 可以喚醒動態島",
+            title = if (settings.allAppsEnabled) strings.pickerBlocklistTitle else strings.pickerAllowlistTitle,
+            subtitle = if (settings.allAppsEnabled) strings.pickerBlocklistSubtitle else strings.pickerAllowlistSubtitle,
             selectedPackages = if (settings.allAppsEnabled) settings.blockedPackages else settings.allowedPackages,
+            strings = strings,
             onSelectionChanged = { next ->
                 onUpdateSettings { s ->
                     if (s.allAppsEnabled) s.copy(blockedPackages = next)
@@ -965,10 +1040,11 @@ private fun AppsTab(
 
     if (showFavoritesPicker) {
         AppPickerSheet(
-            title = "待機快捷 App",
-            subtitle = "展開待機膠囊時直接點擊啟動（最多 5 個）",
+            title = strings.pickerFavoritesTitle,
+            subtitle = strings.pickerFavoritesSubtitle,
             selectedPackages = settings.favoritePackages.toSet(),
             maxSelection = 5,
+            strings = strings,
             onSelectionChanged = { next ->
                 onUpdateSettings { s -> s.copy(favoritePackages = next.toList()) }
             },
@@ -984,6 +1060,7 @@ private fun AppsTab(
 @Composable
 private fun AppearanceTab(
     settings: IslandSettings,
+    strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
@@ -1006,16 +1083,16 @@ private fun AppearanceTab(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("外觀與特效", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.appearanceTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
         // 主題風格
-        GlassCard(title = "膠囊主題") {
+        GlassCard(title = strings.themeCardTitle) {
             IslandThemeStyle.entries.forEach { style ->
                 FilterChip(
                     selected = settings.themeStyle == style,
                     onClick = { onUpdateSettings { s -> s.copy(themeStyle = style) } },
                     label = {
-                        Text("${style.label} · ${style.description}", fontSize = 12.sp)
+                        Text("${strings.themeLabel(style)} · ${strings.themeDesc(style)}", fontSize = 12.sp)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1023,32 +1100,32 @@ private fun AppearanceTab(
         }
 
         // 動畫曲線
-        GlassCard(title = "Apple 動畫物理") {
+        GlassCard(title = strings.animationCardTitle) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AnimationStyle.entries.forEach { style ->
                     FilterChip(
                         selected = settings.animationStyle == style,
                         onClick = { onUpdateSettings { s -> s.copy(animationStyle = style) } },
-                        label = { Text(style.label) },
+                        label = { Text(strings.animationLabel(style)) },
                     )
                 }
             }
         }
 
         // 持久顯示模式
-        GlassCard(title = "持久顯示（Apple 膠囊）") {
+        GlassCard(title = strings.persistenceCardTitle) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PersistenceMode.entries.forEach { pm ->
                     FilterChip(
                         selected = settings.persistenceMode == pm,
                         onClick = { onUpdateSettings { s -> s.copy(persistenceMode = pm) } },
-                        label = { Text(pm.label, fontSize = 12.sp) },
+                        label = { Text(strings.persistenceLabel(pm), fontSize = 12.sp) },
                     )
                 }
             }
             if (settings.persistenceMode == PersistenceMode.ALWAYS_SHOW_PILL) {
                 Spacer(Modifier.height(10.dp))
-                Text("待機膠囊內容", color = Color.White.copy(alpha = 0.72f), fontSize = 12.5.sp)
+                Text(strings.idleContentLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 12.5.sp)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1057,7 +1134,7 @@ private fun AppearanceTab(
                         FilterChip(
                             selected = settings.idleStyle == style,
                             onClick = { onUpdateSettings { s -> s.copy(idleStyle = style) } },
-                            label = { Text(style.label, fontSize = 12.sp) },
+                            label = { Text(strings.idleStyleLabel(style), fontSize = 12.sp) },
                         )
                     }
                 }
@@ -1108,10 +1185,10 @@ private fun AppearanceTab(
         }
 
         // 尺寸與挖孔對齊
-        GlassCard(title = "位置與尺寸（型號偵測與挖孔對齊）") {
+        GlassCard(title = strings.positionCardTitle) {
             ToggleRow(
-                title = "偵測通知列並填滿上方空缺",
-                description = "自動偵測通知列高度，讓動態島進入狀態列並於展開時填滿螢幕頂部空缺",
+                title = strings.fillStatusBarTitle,
+                description = strings.fillStatusBarDesc,
                 checked = settings.fillStatusBarGap,
             ) { onUpdateSettings { s -> s.copy(fillStatusBarGap = it) } }
             Spacer(Modifier.height(8.dp))
@@ -1124,24 +1201,20 @@ private fun AppearanceTab(
                         .background(Color.White.copy(alpha = 0.06f))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
-                    val modelSuffix = p.matchedModelProfile?.let { "（$it）" }.orEmpty()
                     Text(
-                        text = "裝置型號：${p.displayName} · ${p.formFactor.label}$modelSuffix",
+                        text = strings.deviceModelLine(p.displayName, p.formFactor, p.matchedModelProfile),
                         color = Color.White,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    val sourceLabel = if (p.usedHardwareCutout) {
-                        if (p.cutoutWidthDp > 0 && p.cutoutHeightDp > 0) {
-                            "硬體挖孔 ${p.cutoutWidthDp}×${p.cutoutHeightDp} dp"
-                        } else {
-                            "硬體挖孔座標"
-                        }
-                    } else {
-                        "機型資料庫估算"
-                    }
                     Text(
-                        text = "偵測結果：通知列 ${p.statusBarHeightDp} dp · ${p.cutoutPosition.label}（$sourceLabel）",
+                        text = strings.cutoutDetectLine(
+                            statusBarDp = p.statusBarHeightDp,
+                            position = p.cutoutPosition,
+                            usedHardwareCutout = p.usedHardwareCutout,
+                            cutoutWidthDp = p.cutoutWidthDp,
+                            cutoutHeightDp = p.cutoutHeightDp,
+                        ),
                         color = Color.White.copy(alpha = 0.72f),
                         fontSize = 11.5.sp,
                     )
@@ -1167,25 +1240,25 @@ private fun AppearanceTab(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("自動偵測機型與挖孔並對齊")
+                Text(strings.detectAlignButton)
             }
             Spacer(Modifier.height(10.dp))
-            LabeledSlider("垂直位置（距頂端）", "${settings.topOffsetDp} dp", settings.topOffsetDp.toFloat(), 0f..96f) {
+            LabeledSlider(strings.sliderTopOffset, "${settings.topOffsetDp} dp", settings.topOffsetDp.toFloat(), 0f..96f) {
                 onUpdateSettings { s -> s.copy(topOffsetDp = it.toInt(), hasManualPosition = true) }
             }
-            LabeledSlider("水平微調", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -120f..120f) {
+            LabeledSlider(strings.sliderHorizOffset, "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -120f..120f) {
                 onUpdateSettings { s -> s.copy(horizontalOffsetDp = it.toInt(), hasManualPosition = true) }
             }
-            LabeledSlider("膠囊基準高度", "${settings.pillHeightDp} dp", settings.pillHeightDp.toFloat(), 28f..48f) {
+            LabeledSlider(strings.sliderPillHeight, "${settings.pillHeightDp} dp", settings.pillHeightDp.toFloat(), 28f..48f) {
                 onUpdateSettings { s -> s.copy(pillHeightDp = it.toInt(), hasManualPosition = true) }
             }
-            LabeledSlider("整體縮放", "${(settings.scale * 100).toInt()}%", settings.scale, 0.85f..1.25f) {
+            LabeledSlider(strings.sliderScale, "${(settings.scale * 100).toInt()}%", settings.scale, 0.85f..1.25f) {
                 onUpdateSettings { s -> s.copy(scale = it) }
             }
             Spacer(Modifier.height(6.dp))
-            Text("水平對齊", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            Text(strings.alignmentLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "靠左", 1 to "置中", 2 to "靠右").forEach { (value, label) ->
+                listOf(0 to strings.alignLeft, 1 to strings.alignCenter, 2 to strings.alignRight).forEach { (value, label) ->
                     FilterChip(
                         selected = settings.alignment == value,
                         onClick = { onUpdateSettings { s -> s.copy(alignment = value, hasManualPosition = true) } },
@@ -1196,17 +1269,17 @@ private fun AppearanceTab(
         }
 
         // 視覺特效開關
-        GlassCard(title = "視覺特效") {
-            ToggleRow("邊緣流光 LED 脈衝", "膠囊外緣隨活動主色柔和流動", settings.edgeGlowEnabled) {
+        GlassCard(title = strings.visualEffectsTitle) {
+            ToggleRow(strings.fxEdgeGlowTitle, strings.fxEdgeGlowDesc, settings.edgeGlowEnabled) {
                 onUpdateSettings { s -> s.copy(edgeGlowEnabled = it) }
             }
-            ToggleRow("彩色 6 柱音樂波形", "依據專輯封面萃取漸層色", settings.multicolorVisualizer) {
+            ToggleRow(strings.fxMulticolorTitle, strings.fxMulticolorDesc, settings.multicolorVisualizer) {
                 onUpdateSettings { s -> s.copy(multicolorVisualizer = it) }
             }
-            ToggleRow("專輯封面旋轉動畫", "播放音樂時封面緩慢旋轉", settings.rotatingArtwork) {
+            ToggleRow(strings.fxRotatingTitle, strings.fxRotatingDesc, settings.rotatingArtwork) {
                 onUpdateSettings { s -> s.copy(rotatingArtwork = it) }
             }
-            ToggleRow("展開音樂模糊氛圍底圖", "使用專輯封面做柔焦玻璃背景", settings.albumArtBlurBg) {
+            ToggleRow(strings.fxAlbumBlurTitle, strings.fxAlbumBlurDesc, settings.albumArtBlurBg) {
                 onUpdateSettings { s -> s.copy(albumArtBlurBg = it) }
             }
         }
@@ -1222,6 +1295,7 @@ private fun AppearanceTab(
 @Composable
 private fun BehaviorTab(
     settings: IslandSettings,
+    strings: AppStrings,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
 ) {
     Column(
@@ -1231,83 +1305,96 @@ private fun BehaviorTab(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("互動與系統", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.behaviorTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
-        GlassCard(title = "手勢與互動（dynamicSpot Pro）") {
-            ToggleRow("點擊通知直接開啟 App", "開啟時輕點通知膠囊立即跳轉來源 App，長按展開預覽", settings.tapNotificationOpensApp) {
+        // 語言切換（跟隨系統 / 繁體中文 / English）
+        GlassCard(title = strings.languageCardTitle) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    FilterChip(
+                        selected = settings.language == lang,
+                        onClick = { onUpdateSettings { s -> s.copy(language = lang) } },
+                        label = { Text(strings.languageOptionLabel(lang)) },
+                    )
+                }
+            }
+        }
+
+        GlassCard(title = strings.gesturesCardTitle) {
+            ToggleRow(strings.tapNotifOpenTitle, strings.tapNotifOpenDesc, settings.tapNotificationOpensApp) {
                 onUpdateSettings { s -> s.copy(tapNotificationOpensApp = it) }
             }
-            ToggleRow("點擊展開 / 長按開啟 App", "控制音樂、計時器等其他活動的點擊行為", settings.tapToExpand) {
+            ToggleRow(strings.tapToExpandTitle, strings.tapToExpandDesc, settings.tapToExpand) {
                 onUpdateSettings { s -> s.copy(tapToExpand = it) }
             }
-            ToggleRow("雙活動分裂氣泡（Two Popups）", "同時有多個活動時在右側分裂出衛星圓球", settings.twoPopupsEnabled) {
+            ToggleRow(strings.twoPopupsTitle, strings.twoPopupsDesc, settings.twoPopupsEnabled) {
                 onUpdateSettings { s -> s.copy(twoPopupsEnabled = it) }
             }
-            ToggleRow("左右滑動清除通知", "當僅有一則通知時滑動即可移除", settings.swipeToDismiss) {
+            ToggleRow(strings.swipeDismissTitle, strings.swipeDismissDesc, settings.swipeToDismiss) {
                 onUpdateSettings { s -> s.copy(swipeToDismiss = it) }
             }
-            ToggleRow("同步清除系統通知列", "在動態島滑掉通知時一併從通知列清除", settings.syncClearSystemNotification) {
+            ToggleRow(strings.syncClearTitle, strings.syncClearDesc, settings.syncClearSystemNotification) {
                 onUpdateSettings { s -> s.copy(syncClearSystemNotification = it) }
             }
-            ToggleRow("點擊空白處自動收合", "點展開卡片外部自動縮回膠囊", settings.touchOutsideToCollapse) {
+            ToggleRow(strings.touchOutsideTitle, strings.touchOutsideDesc, settings.touchOutsideToCollapse) {
                 onUpdateSettings { s -> s.copy(touchOutsideToCollapse = it) }
             }
-            ToggleRow("觸覺震動回饋", "點擊、長按、滑動與插電時提供細膩震動", settings.hapticFeedback) {
+            ToggleRow(strings.hapticTitle, strings.hapticDesc, settings.hapticFeedback) {
                 onUpdateSettings { s -> s.copy(hapticFeedback = it) }
             }
         }
 
-        GlassCard(title = "持久通知與自動展開") {
-            ToggleRow("通知常駐保留（直到手動清除）", "類似 Apple 膠囊，不自動消失", settings.keepNotificationsPersistent) {
+        GlassCard(title = strings.persistenceNotifCardTitle) {
+            ToggleRow(strings.keepPersistentTitle, strings.keepPersistentDesc, settings.keepNotificationsPersistent) {
                 onUpdateSettings { s -> s.copy(keepNotificationsPersistent = it) }
             }
             if (!settings.keepNotificationsPersistent) {
                 LabeledSlider(
-                    "通知停留時間",
-                    "${settings.notificationDurationSec} 秒",
+                    strings.notifDurationLabel,
+                    strings.secondsLabel(settings.notificationDurationSec),
                     settings.notificationDurationSec.toFloat(),
                     3f..30f,
                 ) { onUpdateSettings { s -> s.copy(notificationDurationSec = it.toInt()) } }
             }
-            ToggleRow("新通知自動展開彈出", "收到訊息時自動展開預覽與回覆按鈕", settings.autoExpandNotifications) {
+            ToggleRow(strings.autoExpandTitle, strings.autoExpandDesc, settings.autoExpandNotifications) {
                 onUpdateSettings { s -> s.copy(autoExpandNotifications = it) }
             }
             if (settings.autoExpandNotifications) {
                 LabeledSlider(
-                    "自動展開停留時間",
-                    "${settings.autoExpandSeconds} 秒",
+                    strings.autoExpandDurationLabel,
+                    strings.secondsLabel(settings.autoExpandSeconds),
                     settings.autoExpandSeconds.toFloat(),
                     2f..12f,
                 ) { onUpdateSettings { s -> s.copy(autoExpandSeconds = it.toInt()) } }
             }
             LabeledSlider(
-                "手動展開後自動收合",
-                if (settings.autoCollapseSeconds == 0) "不自動收合" else "${settings.autoCollapseSeconds} 秒",
+                strings.autoCollapseLabel,
+                if (settings.autoCollapseSeconds == 0) strings.neverAutoCollapse else strings.secondsLabel(settings.autoCollapseSeconds),
                 settings.autoCollapseSeconds.toFloat(),
                 0f..30f,
             ) { onUpdateSettings { s -> s.copy(autoCollapseSeconds = it.toInt()) } }
         }
 
-        GlassCard(title = "隱私與螢幕模式") {
-            ToggleRow("鎖定畫面顯示動態島", "搭配「無障礙覆蓋」可在鎖屏直接顯示", settings.showOnLockscreen) {
+        GlassCard(title = strings.privacyCardTitle) {
+            ToggleRow(strings.showOnLockTitle, strings.showOnLockDesc, settings.showOnLockscreen) {
                 onUpdateSettings { s -> s.copy(showOnLockscreen = it) }
             }
-            ToggleRow("鎖定畫面隱藏通知內文", "只顯示 App 名稱，解鎖後顯示完整訊息", settings.redactOnLockscreen) {
+            ToggleRow(strings.redactLockTitle, strings.redactLockDesc, settings.redactOnLockscreen) {
                 onUpdateSettings { s -> s.copy(redactOnLockscreen = it) }
             }
-            ToggleRow("橫向全螢幕自動隱藏", "看影片或玩遊戲時不擋畫面", settings.hideInLandscape) {
+            ToggleRow(strings.hideLandscapeTitle, strings.hideLandscapeDesc, settings.hideInLandscape) {
                 onUpdateSettings { s -> s.copy(hideInLandscape = it) }
             }
         }
 
-        UpdateSection()
+        UpdateSection(strings = strings)
 
-        GlassCard(title = "關於") {
+        GlassCard(title = strings.aboutCardTitle) {
             Text(
-                "Aether Dynamic v${BuildConfig.VERSION_NAME}\n" +
-                    "Kotlin + Jetpack Compose · Apple OLED / Liquid Island\n" +
-                    "通知、媒體與即時動態皆只在本機即時渲染，絕不上傳伺服器；" +
-                    "網路權限僅用於檢查 GitHub Releases 更新。",
+                "Aether Dynamic v${BuildConfig.VERSION_NAME}\n${strings.aboutBody}",
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
@@ -1353,6 +1440,7 @@ private fun PermissionChecklistRow(
     title: String,
     description: String,
     granted: Boolean,
+    strings: AppStrings,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1378,7 +1466,7 @@ private fun PermissionChecklistRow(
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, if (granted) AppleGreen.copy(alpha = 0.3f) else OledCardBorder),
         ) {
-            Text(if (granted) "已啟用" else "設定", fontSize = 12.sp)
+            Text(if (granted) strings.permEnabled else strings.permSetup, fontSize = 12.sp)
         }
     }
 }
@@ -1440,62 +1528,62 @@ private fun LabeledSlider(
 }
 
 @Composable
-private fun UpdateSection() {
+private fun UpdateSection(strings: AppStrings) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf("目前版本 ${BuildConfig.VERSION_NAME}") }
+    var status by remember(strings.isEnglish) { mutableStateOf(strings.currentVersionText(BuildConfig.VERSION_NAME)) }
     var release by remember { mutableStateOf<ReleaseInfo?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    GlassCard(title = "應用程式更新") {
+    GlassCard(title = strings.updateCardTitle) {
         Text(status, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
                     busy = true
-                    status = "檢查更新中…"
+                    status = strings.checkingUpdate
                     scope.launch {
                         try {
                             val latest = AppUpdater.checkLatest()
                             release = latest
                             status = when {
-                                latest == null -> "查不到 Release 資訊"
-                                AppUpdater.isNewer(latest) -> "有新版本 ${latest.tagName} 可更新"
-                                else -> "已是最新版本（${latest.tagName}）"
+                                latest == null -> strings.noReleaseFound
+                                AppUpdater.isNewer(latest) -> strings.newVersionAvailableText(latest.tagName)
+                                else -> strings.upToDateText(latest.tagName)
                             }
                         } catch (e: Exception) {
-                            status = "檢查失敗：${e.message}"
+                            status = strings.checkFailedText(e.message)
                         } finally {
                             busy = false
                         }
                     }
                 },
                 enabled = !busy,
-            ) { Text("檢查更新") }
+            ) { Text(strings.checkUpdateButton) }
 
             val currentRelease = release
             if (currentRelease != null && AppUpdater.isNewer(currentRelease)) {
                 Button(
                     onClick = {
                         busy = true
-                        status = "下載並驗證中…"
+                        status = strings.downloadingAndVerifying
                         scope.launch {
                             try {
                                 val file = AppUpdater.downloadAndVerify(context, currentRelease) { progress ->
-                                    status = "下載中 ${(progress * 100).toInt()}%"
+                                    status = strings.downloadingProgressText((progress * 100).toInt())
                                 }
-                                status = "驗證通過（SHA-256 + 簽章），開啟系統安裝器"
+                                status = strings.verifiedLaunchingInstaller
                                 AppUpdater.launchInstaller(context, file)
                             } catch (e: Exception) {
-                                status = "更新失敗：${e.message}"
+                                status = strings.updateFailedText(e.message)
                             } finally {
                                 busy = false
                             }
                         }
                     },
                     enabled = !busy,
-                ) { Text("下載並安裝") }
+                ) { Text(strings.downloadInstallButton) }
             }
         }
         val notes = release?.notes
@@ -1505,7 +1593,7 @@ private fun UpdateSection() {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "更新會驗證 SHA-256、套件名稱、版本與簽章指紋，絕不靜默安裝。",
+            strings.updateSecurityNote,
             color = Color.White.copy(alpha = 0.55f),
             fontSize = 11.sp,
         )

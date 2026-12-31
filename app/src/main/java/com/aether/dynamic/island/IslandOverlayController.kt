@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -38,8 +40,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.aether.dynamic.MainActivity
 import com.aether.dynamic.notify.DynamicNotificationListener
 import com.aether.dynamic.ui.AetherDynamicTheme
+import com.aether.dynamic.ui.Strings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.roundToInt
 
 /**
  * 可偵測點擊膠囊外部（ACTION_OUTSIDE）的容器，支援點擊空白處自動收合。
@@ -58,8 +62,8 @@ private class IslandTouchContainer(
 
 /**
  * 動態島懸浮視窗控制器：同時支援 `TYPE_APPLICATION_OVERLAY` 與 `TYPE_ACCESSIBILITY_OVERLAY`。
- * 採離散式視窗尺寸（展開前立即放大、收合等彈簧動畫完成 380ms 後縮小），
- * 確保無閃爍、無裁切，且收合時左右狀態列與其他 App 觸控區域完全不卡住。
+ * 展開時採全寬視窗支援無縫滿版與彈性收合動畫；收合靜止後立即縮回僅包覆膠囊本體的緊湊視窗，
+ * 讓左上 Now Bar / 通知列與右上控制中心（Quick Panel）觸控完全不被遮擋。
  */
 class IslandOverlayController(
     private val context: Context,
@@ -80,6 +84,7 @@ class IslandOverlayController(
     private var currentExpanded = false
     private var currentHasSecondary = false
     private var currentIsIdle = true
+    private var currentCompactTier = CompactWidthTier.IDLE_MINIMAL
     private var currentQuickReplyOpen = false
     private var hostVisible = true
     private var contentVisible = false
@@ -109,6 +114,7 @@ class IslandOverlayController(
             setContent {
                 AetherDynamicTheme {
                     val settings by IslandBus.settings.collectAsState()
+                    val strings = remember(settings.language) { Strings.of(settings.language) }
                     val media by IslandBus.media.collectAsState()
                     val notifications by IslandBus.notifications.collectAsState()
                     val systemEvent by IslandBus.systemEvent.collectAsState()
@@ -149,15 +155,19 @@ class IslandOverlayController(
                     val shouldHide = !settings.enabled || !isScreenInteractive || !displayState.visible ||
                         (settings.hideInLandscape && isLandscape) ||
                         (isLocked && !settings.showOnLockscreen)
+                    val compactTier = CompactWindowMetrics.tierFor(displayState.primary, settings.idleStyle)
+                    var windowIsExpanded by remember { mutableStateOf(false) }
 
-                    // 固定全寬視窗，僅在必要時調整高度（收合時等待彈性動畫完全回彈靜止再縮窗）
+                    // 展開前先放大視窗至全寬；收合時等待彈性動畫完全回彈靜止後再縮回緊湊視窗，避免截斷動畫與擋住狀態列左右觸控
                     LaunchedEffect(
                         effectiveExpanded,
                         displayState.secondary != null,
                         displayState.primary is IslandItem.IdleItem,
+                        compactTier,
                         quickReplyKey != null,
                         shouldHide,
                         settings.alignment,
+                        settings.idleStyle,
                         settings.topOffsetDp,
                         settings.horizontalOffsetDp,
                         settings.pillHeightDp,
@@ -165,19 +175,24 @@ class IslandOverlayController(
                         settings.fillStatusBarGap,
                         settings.animationStyle,
                         statusBarHeightDp,
+                        cutoutWidthDp,
+                        cutoutPosition,
                     ) {
                         val wasExpanded = currentExpanded
                         currentHasSecondary = displayState.secondary != null
                         currentIsIdle = displayState.primary is IslandItem.IdleItem
+                        currentCompactTier = compactTier
                         currentQuickReplyOpen = quickReplyKey != null
                         contentVisible = !shouldHide
 
                         if (shouldHide) {
                             currentExpanded = false
+                            windowIsExpanded = false
                             applyLayout(settings)
                         } else if (effectiveExpanded) {
                             currentExpanded = true
                             applyLayout(settings)
+                            windowIsExpanded = true
                         } else if (wasExpanded) {
                             val collapseDelayMs = when (settings.animationStyle) {
                                 AnimationStyle.ELASTIC_JELLY -> 920L
@@ -186,9 +201,11 @@ class IslandOverlayController(
                             }
                             delay(collapseDelayMs)
                             currentExpanded = false
+                            windowIsExpanded = false
                             applyLayout(settings)
                         } else {
                             currentExpanded = false
+                            windowIsExpanded = false
                             applyLayout(settings)
                         }
                     }
@@ -230,7 +247,8 @@ class IslandOverlayController(
                                 quickReplyKey = quickReplyKey,
                                 flashlightOn = flashlightOn,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalOffsetPx = if (effectiveExpanded) 0f else horizontalOffsetPx,
+                                horizontalOffsetPx = if (effectiveExpanded || !windowIsExpanded) 0f else horizontalOffsetPx,
+                                compactWindowMode = !windowIsExpanded,
                                 statusBarHeightDp = statusBarHeightDp,
                                 cutoutBottomDp = cutoutBottomDp,
                                 cutoutWidthDp = cutoutWidthDp,
@@ -340,7 +358,7 @@ class IslandOverlayController(
                                         TimerState(
                                             endAtMillis = System.currentTimeMillis() + total,
                                             totalMs = total,
-                                            label = "$mins 分鐘倒數",
+                                            label = strings.quickTimerLabel(mins),
                                         )
                                     )
                                     collapseCurrent(displayState)
@@ -422,7 +440,7 @@ class IslandOverlayController(
         if (!isAttached) return
         val visibleNow = isEffectivelyVisible()
         val params = buildLayoutParams(settings)
-        val sig = "${params.height}|${params.flags}|${params.y}|$visibleNow"
+        val sig = "${params.width}|${params.height}|${params.x}|${params.y}|${params.gravity}|${params.flags}|$visibleNow"
         view.visibility = if (visibleNow) View.VISIBLE else View.GONE
         if (sig == lastAppliedSignature) return
         lastAppliedSignature = sig
@@ -433,7 +451,9 @@ class IslandOverlayController(
 
     private fun buildLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
         val metrics: DisplayMetrics = context.resources.displayMetrics
-        val density = metrics.density
+        val density = metrics.density.coerceAtLeast(1f)
+        val screenWidthPx = metrics.widthPixels.coerceAtLeast(1)
+        val screenWidthDp = (screenWidthPx / density).roundToInt()
 
         val scale = settings.scale.coerceIn(0.8f, 1.3f)
         val visibleNow = isEffectivelyVisible()
@@ -443,20 +463,54 @@ class IslandOverlayController(
         } else {
             topSpaceDp
         }
-        val heightDp = when {
-            currentExpanded && currentQuickReplyOpen -> extraTopDp + 364
-            currentExpanded -> extraTopDp + 312
-            currentHasSecondary -> topSpaceDp + (settings.pillHeightDp * scale + 20).toInt().coerceAtLeast(52)
-            currentIsIdle -> topSpaceDp + (settings.pillHeightDp * scale + 14).toInt().coerceAtLeast(44)
-            else -> topSpaceDp + (settings.pillHeightDp * scale + 18).toInt().coerceAtLeast(48)
+
+        val cutoutPos = IslandBus.cutoutPosition.value
+        val cutoutW = IslandBus.cutoutWidthDp.value
+        val hasCenterCutout = settings.alignment == 1 &&
+            (cutoutPos == CutoutPosition.CENTER_PUNCH ||
+                cutoutPos == CutoutPosition.CENTER_PILL ||
+                cutoutPos == CutoutPosition.TOP_NOTCH) &&
+            cutoutW > 0
+
+        val windowWidthPx: Int
+        val windowHeightPx: Int
+        val windowGravity: Int
+        val windowXPx: Int
+
+        if (currentExpanded) {
+            val heightDp = if (currentQuickReplyOpen) extraTopDp + 364 else extraTopDp + 312
+            windowWidthPx = WindowManager.LayoutParams.MATCH_PARENT
+            windowHeightPx = (heightDp * density).toInt()
+            windowGravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            windowXPx = 0
+        } else {
+            val spec = CompactWindowMetrics.compute(
+                screenWidthDp = screenWidthDp,
+                tier = currentCompactTier,
+                alignment = settings.alignment,
+                horizontalOffsetDp = settings.horizontalOffsetDp,
+                hasSecondary = currentHasSecondary,
+                scale = scale,
+                pillHeightDp = settings.pillHeightDp,
+                hasCenterCutout = hasCenterCutout,
+                cutoutWidthDp = cutoutW,
+            )
+            val heightDp = topSpaceDp + (settings.pillHeightDp * scale + 10).toInt().coerceAtLeast(40)
+            windowWidthPx = spec.windowWidthPx(density, screenWidthPx)
+            windowHeightPx = (heightDp * density).toInt()
+            windowGravity = when (settings.alignment) {
+                0 -> Gravity.TOP or Gravity.START
+                2 -> Gravity.TOP or Gravity.END
+                else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            }
+            windowXPx = spec.windowOffsetXPx(density)
         }
 
-        // 視窗永遠維持 MATCH_PARENT 寬度且 y = 0（由 Compose 內部動畫處理垂直位移），避免系統狀態列推擠與抖動
-        val windowHeightPx = (heightDp * density).toInt()
-
         var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (currentExpanded || currentQuickReplyOpen) {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !currentQuickReplyOpen) {
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
@@ -468,14 +522,14 @@ class IslandOverlayController(
         }
 
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            windowWidthPx,
             windowHeightPx,
             windowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = 0
+            gravity = windowGravity
+            x = windowXPx
             y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0

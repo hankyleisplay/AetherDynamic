@@ -126,7 +126,9 @@ class DynamicNotificationListener : NotificationListenerService() {
         val shortCriticalText = extras.getCharSequence("android.shortCriticalText")?.toString().orEmpty()
 
         @Suppress("DEPRECATION")
-        val hasRemoteViews = notification.contentView != null || notification.bigContentView != null
+        val hasRemoteViews = notification.contentView != null ||
+            notification.bigContentView != null ||
+            notification.headsUpContentView != null
 
         val (rawTitle, rawText, subText, messageAvatar) = extractRichContent(extras)
         val isClockLike = NotificationClassifier.isClockOrTimerPackage(packageName) ||
@@ -227,7 +229,7 @@ class DynamicNotificationListener : NotificationListenerService() {
                 chronometerCountDown = effectiveChronometerCountDown,
                 notificationWhen = notification.`when`,
                 rvChronometerBaseEpoch = rvData.chronometerBaseEpoch,
-                postedAtMillis = postedAt,
+                postedAtMillis = if (isInitialSync) postedAt else now,
                 nowMillis = now,
             )
         } else {
@@ -322,7 +324,11 @@ class DynamicNotificationListener : NotificationListenerService() {
         }
 
         @Suppress("DEPRECATION")
-        val candidates = listOfNotNull(notification.bigContentView, notification.contentView)
+        val candidates = listOfNotNull(
+            notification.bigContentView,
+            notification.contentView,
+            notification.headsUpContentView,
+        )
         for (rv in candidates) {
             runCatching {
                 val container = FrameLayout(pkgCtx)

@@ -136,4 +136,87 @@ class TimerNotificationParserTest {
         assertNull(TimerNotificationParser.parseDurationMs("Upcoming alarm 08:15 AM"))
         assertEquals(185_000L, TimerNotificationParser.parseDurationMs("3 分 5 秒"))
     }
+
+    @Test
+    fun parsesMinutesOnlyChineseAndEnglishCountdowns() {
+        assertEquals(300_000L, TimerNotificationParser.parseDurationMs("剩餘 5 分鐘"))
+        assertEquals(300_000L, TimerNotificationParser.parseDurationMs("5 分"))
+        assertEquals(4_800_000L, TimerNotificationParser.parseDurationMs("1 小時 20 分"))
+        assertEquals(300_000L, TimerNotificationParser.parseDurationMs("5 min left"))
+        assertEquals(4_800_000L, TimerNotificationParser.parseDurationMs("1 hr 20 min"))
+    }
+
+    @Test
+    fun parsesThreeDigitMillisStopwatch() {
+        assertEquals(18_456L, TimerNotificationParser.parseDurationMs("00:18.456"))
+    }
+
+    @Test
+    fun prefersExactColonDurationOverCoarseShortCriticalText() {
+        val now = 1_000_000L
+        val info = TimerNotificationParser.resolveTimerInfo(
+            category = null,
+            title = "計時器",
+            text = "04:42",
+            subText = "",
+            shortCriticalText = "5 分",
+            remoteTexts = listOf("計時器", "04:42"),
+            actionTitles = listOf("暫停", "取消"),
+            usesChronometer = false,
+            chronometerCountDown = false,
+            notificationWhen = 0L,
+            rvChronometerBaseEpoch = 0L,
+            postedAtMillis = now,
+            nowMillis = now,
+        )
+        assertTrue(info.isCountDown)
+        assertTrue(info.usesLiveClock)
+        assertEquals(now + 282_000L, info.baseTimeMillis)
+    }
+
+    @Test
+    fun treatsFutureNotificationWhenAsLiveCountdownEvenWithoutChronometerFlag() {
+        val now = 1_000_000L
+        val info = TimerNotificationParser.resolveTimerInfo(
+            category = null,
+            title = "計時器",
+            text = "剩餘 5 分鐘",
+            subText = "",
+            shortCriticalText = "5 分",
+            remoteTexts = emptyList(),
+            actionTitles = listOf("暫停", "取消"),
+            usesChronometer = false,
+            chronometerCountDown = false,
+            notificationWhen = now + 295_000L,
+            rvChronometerBaseEpoch = 0L,
+            postedAtMillis = now - 5_000L,
+            nowMillis = now,
+        )
+        assertTrue(info.isCountDown)
+        assertTrue(info.usesLiveClock)
+        assertEquals(now + 295_000L, info.baseTimeMillis)
+    }
+
+    @Test
+    fun stalePostedAtDoesNotClampCountdownToZero() {
+        val now = 1_000_000L
+        val info = TimerNotificationParser.resolveTimerInfo(
+            category = null,
+            title = "計時器",
+            text = "剩餘 5 分鐘",
+            subText = "",
+            shortCriticalText = "",
+            remoteTexts = emptyList(),
+            actionTitles = listOf("暫停"),
+            usesChronometer = false,
+            chronometerCountDown = false,
+            notificationWhen = 0L,
+            rvChronometerBaseEpoch = 0L,
+            postedAtMillis = now - 600_000L,
+            nowMillis = now,
+        )
+        assertTrue(info.isCountDown)
+        assertTrue(info.usesLiveClock)
+        assertEquals(now + 300_000L, info.baseTimeMillis)
+    }
 }

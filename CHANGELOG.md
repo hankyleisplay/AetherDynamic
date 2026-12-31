@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.6
+
+- 修正動態島擋住 Samsung One UI 控制中心（Control Center / Quick Panel）與 Now Bar：新增 `CompactWindowMetrics` 緊湊懸浮視窗引擎，收合靜止時視窗寬度僅包覆膠囊本體（與右側雙活動氣泡）並精準對齊，完整放行螢幕頂部左右觸控。
+- 碼錶展開卡片顯示至毫秒（`mm:ss.SSS` / `h:mm:ss.SSS`）：新增 `Format.durationWithMillis`，展開時以 `33ms` 協程平滑跳動，收合零額外耗電；預覽沙盒同步新增「碼錶」場景。
+- 修正倒數計時器未顯示秒數：修復 `TimerNotificationParser` 正則並支援解析精度排序、3 位毫秒、`headsUpContentView` 以及未開 `EXTRA_SHOW_CHRONOMETER` 但具未來 `notification.when` 的時鐘倒數通知。
+- 新增完整英文語言支援（預設 `values/strings.xml` 英文、`values-zh/` 與 `values-zh-rTW/` 繁體中文）及 App 內「語言 / Language」切換（跟隨系統 / 繁體中文 / English）；CI Android 15 模擬器煙霧測試同步支援中英文。
+- `README.md` 補齊完整英文與繁體中文說明，自 `v0.2.6` 起所有 Release Notes 均提供雙語版本。
+
 ## v0.2.5
 
 - 動態島中文排版精修：新增統一排版函式 `islandTextStyle`（關閉 `includeFontPadding`、置中裁剪行高、消除 Material3 `bodyLarge` 鬆散字距與偏位），並於 `IslandCapsule` 外層加入 `fontScale` 安全範圍保護（`0.95..1.12`）。

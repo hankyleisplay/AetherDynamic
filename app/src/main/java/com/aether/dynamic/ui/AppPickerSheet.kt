@@ -74,6 +74,7 @@ fun AppPickerSheet(
     subtitle: String,
     selectedPackages: Set<String>,
     maxSelection: Int? = null,
+    strings: AppStrings = Strings.of(com.aether.dynamic.island.IslandBus.settings.value.language),
     onSelectionChanged: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -144,14 +145,14 @@ fun AppPickerSheet(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "關閉", tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = strings.pickerCloseDesc, tint = Color.White)
                 }
             }
 
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("搜尋 App 名稱或套件名稱") },
+                placeholder = { Text(strings.pickerSearchHint) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -165,7 +166,7 @@ fun AppPickerSheet(
                 FilterChip(
                     selected = showSystem,
                     onClick = { showSystem = !showSystem },
-                    label = { Text("顯示系統 App") },
+                    label = { Text(strings.pickerShowSystem) },
                 )
                 Spacer(Modifier.weight(1f))
                 if (maxSelection == null) {
@@ -173,11 +174,11 @@ fun AppPickerSheet(
                         onClick = {
                             onSelectionChanged(selectedPackages + filtered.map { it.packageName })
                         }
-                    ) { Text("全選") }
+                    ) { Text(strings.pickerSelectAll) }
                 }
                 TextButton(
                     onClick = { onSelectionChanged(emptySet()) }
-                ) { Text("清除") }
+                ) { Text(strings.pickerClear) }
             }
 
             if (loading) {

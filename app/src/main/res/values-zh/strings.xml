@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aether Dynamic</string>
+    <string name="notification_listener_label">Aether Dynamic 通知監聽</string>
+    <string name="accessibility_service_label">Aether Dynamic 動態島覆蓋</string>
+    <string name="accessibility_service_description">僅用於在狀態列上方與鎖定畫面顯示動態島膠囊覆蓋層；不會讀取任何螢幕文字內容或收集個人資料。</string>
+</resources>

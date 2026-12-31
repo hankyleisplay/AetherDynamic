@@ -24,6 +24,15 @@ class FormatTest {
     }
 
     @Test
+    fun durationWithMillisFormatsMilliseconds() {
+        assertEquals("00:00.000", Format.durationWithMillis(0))
+        assertEquals("00:18.456", Format.durationWithMillis(18_456))
+        assertEquals("01:05.070", Format.durationWithMillis(65_070))
+        assertEquals("1:01:05.009", Format.durationWithMillis(3_665_009))
+        assertEquals("00:00.000", Format.durationWithMillis(-250))
+    }
+
+    @Test
     fun remainingNegativeFormatsElapsedTrack() {
         assertEquals("-3:02", Format.remainingNegative(65_000, 247_000))
         assertEquals("-0:00", Format.remainingNegative(300_000, 247_000))
@@ -36,6 +45,15 @@ class FormatTest {
         assertEquals("3 分鐘前", Format.relativeTime(now - 180_000L, now))
         assertEquals("2 小時前", Format.relativeTime(now - 7_200_000L, now))
         assertEquals("1 天前", Format.relativeTime(now - 90_000_000L, now))
+    }
+
+    @Test
+    fun relativeTimeFormatsEnglishLabels() {
+        val now = 1_000_000L
+        assertEquals("Just now", Format.relativeTime(now - 20_000L, now, isEnglish = true))
+        assertEquals("3m ago", Format.relativeTime(now - 180_000L, now, isEnglish = true))
+        assertEquals("2h ago", Format.relativeTime(now - 7_200_000L, now, isEnglish = true))
+        assertEquals("1d ago", Format.relativeTime(now - 90_000_000L, now, isEnglish = true))
     }
 
     @Test
