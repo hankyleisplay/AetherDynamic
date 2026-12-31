@@ -1,5 +1,16 @@
 # Aether Dynamic 🏝️
 
+[Download the latest release](https://github.com/hankyleisplay/AetherDynamic/releases/latest) | [Changelog](CHANGELOG.md)
+
+## English overview
+Aether Dynamic is an Android 10+ capsule overlay for music, notifications, charging and countdown timers. Built with Kotlin, Jetpack Compose and Material 3. The app interface is in Traditional Chinese.
+
+For installation, open the latest release above, select the release APK under Assets and follow Android's installer. A SHA256SUMS.txt file is supplied alongside the APK.
+
+Setup uses overlay and notification access; without notification access, music and notifications are unavailable. Some devices may require a battery-optimization exception. Build requirements: JDK 21, Android SDK 36 and Gradle 8.13.
+
+## Traditional Chinese details
+
 Android 動態島：螢幕頂部的膠囊懸浮窗，顯示音樂播放、通知、充電狀態與倒數計時器。
 Kotlin + Jetpack Compose Material 3，原創冰藍玻璃 Aether 風格，繁體中文介面，Android 10 以上。
 
