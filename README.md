@@ -1,7 +1,7 @@
 # Aether Dynamic 🏝️
 
 Android 動態島：螢幕頂部的膠囊懸浮窗，顯示音樂播放、通知、充電狀態與倒數計時器。
-Kotlin + Jetpack Compose Material 3，深藍 + 青色 Aether 風格，繁體中文介面，Android 10 以上。
+Kotlin + Jetpack Compose Material 3，原創冰藍玻璃 Aether 風格，繁體中文介面，Android 10 以上。
 
 ## 功能
 
@@ -25,12 +25,12 @@ Kotlin + Jetpack Compose Material 3，深藍 + 青色 Aether 風格，繁體中�
 | 網路 | 只用於檢查 / 下載 GitHub Releases 更新 |
 | 安裝未知應用程式 | 使用者確認後由系統安裝器更新 |
 
-通知與媒體資訊只在本機顯示，不會上傳任何伺服器。
+通知與媒體資訊只在本機顯示，不會上傳任何伺服器。鎖定或熄屏時隱藏懸浮窗，跳過秘密通知；停止服務會清除暫存通知與媒體。所有動態島功能不需付費。玻璃效果使用半透明漸層、光邊與封面模糊，不截取其他 App 畫面。
 
 ## 建置
 
 - JDK 21、Android SDK 36、Gradle 8.13
-- CI（GitHub Actions）會跑單元測試、建置簽章 Release APK、
+- CI（GitHub Actions）會跑單元測試、上傳 Debug APK（`aetherdynamic-debug-apk`，保留 7 天），並建置簽章 Release APK、
   產出 `SHA256SUMS.txt`，並在 Android 15 模擬器做冷啟動煙霧測試。
 - 簽章只用正式金鑰（GitHub Secrets 注入），repo 內不放金鑰與密碼；
   缺 secrets 時 Release 建置會明確失敗。設定步驟見下方「正式簽章」。

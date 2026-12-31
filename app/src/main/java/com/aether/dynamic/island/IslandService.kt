@@ -1,6 +1,7 @@
 package com.aether.dynamic.island
 
 import android.app.Notification
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -15,11 +16,13 @@ import android.graphics.PixelFormat
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,6 +88,29 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private var lastPlugged: Boolean? = null
     private var timerDoneFiredFor: Long = 0
 
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                IslandBus.clearTransient()
+                IslandBus.setExpanded(false)
+                composeView?.visibility = View.INVISIBLE
+            } else {
+                refreshVisibility()
+            }
+        }
+    }
+
+    private fun refreshVisibility() {
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
+        val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
+        val visible = !locked && interactive
+        if (!visible) {
+            IslandBus.clearTransient()
+            IslandBus.setExpanded(false)
+        }
+        composeView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+    }
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             handleBatteryIntent(intent)
@@ -105,6 +131,12 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         startForegroundWithNotification()
         registerBatteryReceiver()
         showOverlay()
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+        refreshVisibility()
         startTicker()
 
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
@@ -127,6 +159,9 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     override fun onDestroy() {
         IslandBus.setServiceRunning(false)
         IslandBus.setExpanded(false)
+        IslandBus.clearTransient()
+        IslandBus.setMedia(null)
+        runCatching { unregisterReceiver(screenReceiver) }
         tickJob?.cancel()
         scope.cancel()
         try {
@@ -258,7 +293,16 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             }
         }
         composeView = view
-        windowManager.addView(view, buildLayoutParams(IslandBus.settings.value))
+        view.visibility = View.INVISIBLE
+        try {
+            windowManager.addView(view, buildLayoutParams(IslandBus.settings.value))
+        } catch (e: SecurityException) {
+            composeView = null
+            stopSelf()
+        } catch (e: WindowManager.BadTokenException) {
+            composeView = null
+            stopSelf()
+        }
     }
 
     private fun buildLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
@@ -336,6 +380,11 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         tickJob = scope.launch {
             while (isActive) {
                 nowMillis = System.currentTimeMillis()
+                if (!Settings.canDrawOverlays(this@IslandService)) {
+                    stopSelf()
+                    break
+                }
+                refreshVisibility()
                 val settings = IslandBus.settings.value
 
                 if (settings.musicEnabled) {
@@ -390,8 +439,6 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private fun registerBatteryReceiver() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
-            addAction(Intent.ACTION_POWER_CONNECTED)
-            addAction(Intent.ACTION_POWER_DISCONNECTED)
         }
         registerReceiver(batteryReceiver, filter)
     }
@@ -402,15 +449,16 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         val percent = if (level >= 0 && scaleLevel > 0) level * 100 / scaleLevel else -1
         if (percent >= 0) IslandBus.setBatteryPercent(percent)
 
-        val pluggedStatus = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val plugged = pluggedStatus != 0 ||
-            intent.action == Intent.ACTION_POWER_CONNECTED
+        val pluggedStatus = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
+        if (pluggedStatus < 0) return
+        val plugged = pluggedStatus != 0
 
         val previous = lastPlugged
         lastPlugged = plugged
         // 只有插拔狀態真的改變（且不是第一次收到）才彈膠囊
-        if (previous != null && previous != plugged &&
-            IslandBus.settings.value.chargingEnabled && percent >= 0
+        if (ChargingTransition.changed(previous, plugged) &&
+            IslandBus.settings.value.chargingEnabled && percent >= 0 &&
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
         ) {
             IslandBus.postTransient(
                 TransientEvent.Charging(

@@ -1,13 +1,14 @@
 package com.aether.dynamic.notify
 
 import android.app.Notification
+import android.app.KeyguardManager
+import android.os.PowerManager
 import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.aether.dynamic.island.IslandBus
-import com.aether.dynamic.island.IslandService
 import com.aether.dynamic.island.Prefs
 import com.aether.dynamic.island.TransientEvent
 
@@ -31,15 +32,16 @@ class DynamicNotificationListener : NotificationListenerService() {
         val settings = Prefs.load(this)
         if (!settings.enabled || !settings.notificationsEnabled) return
 
+        // 不接收鎖定畫面、關閉螢幕或來源 App 標記為秘密的通知。
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false) return
+        if (getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        if (notification.visibility == Notification.VISIBILITY_SECRET) return
+        if (!IslandBus.serviceRunning.value) return
+
         val extras = notification.extras
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
-
-        // 服務沒在跑時試著拉起來（背景啟動可能被系統擋，失敗就算了）
-        if (!IslandBus.serviceRunning.value) {
-            IslandService.startIfEnabled(this)
-        }
 
         IslandBus.postTransient(
             TransientEvent.Notification(
@@ -51,6 +53,12 @@ class DynamicNotificationListener : NotificationListenerService() {
                 expiresAtMillis = System.currentTimeMillis() + 5_000,
             )
         )
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        IslandBus.clearTransient()
+        IslandBus.setMedia(null)
     }
 
     private fun appLabel(packageName: String): String = try {

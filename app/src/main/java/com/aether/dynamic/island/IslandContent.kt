@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.TransformOrigin
@@ -143,13 +144,23 @@ fun IslandCapsule(
                 alignment = Alignment.TopCenter,
             )
             .graphicsLayer {
-                scaleX = popScale.value
-                scaleY = popScale.value
+                scaleX = 1f + (popScale.value - 1f) * 1.15f
+                scaleY = 1f + (popScale.value - 1f) * 0.72f
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .clip(shape)
-            .background(Color(0xF2050A14))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xEE254A60), Color(0xF012263B), Color(0xF0081426))
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color(0xBFE0F9FF), Color(0x3377D6FF), Color(0x9953B8E8))
+                ),
+                shape,
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -275,6 +286,7 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
                             setImageDrawable(event.icon)
                         }
                     },
+                    update = { it.setImageDrawable(event.icon) },
                     modifier = Modifier.size((22 * scale).dp),
                 )
             } else {
@@ -319,13 +331,13 @@ private fun TransientCompact(event: TransientEvent, scale: Float) {
             )
             Icon(
                 Icons.Filled.BatteryChargingFull,
-                contentDescription = "充電",
-                tint = Color(0xFF4ADE80),
+                contentDescription = if (event.plugged) "充電" else "已拔除",
+                tint = if (event.plugged) Color(0xFF4ADE80) else Color(0xFFA5B8C9),
                 modifier = Modifier
                     .size((20 * scale).dp)
                     .graphicsLayer {
-                        scaleX = pulseScale
-                        scaleY = pulseScale
+                        scaleX = if (event.plugged) pulseScale else 1f
+                        scaleY = if (event.plugged) pulseScale else 1f
                     },
             )
             Text(
