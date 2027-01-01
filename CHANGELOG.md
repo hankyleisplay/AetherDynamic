@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0
+
+- 全新 Liquid Glass 控制中心（`Theme.kt` / `LiquidGlass.kt` / `SettingsCards.kt` / `MainActivity.kt`）：支援深色／淺色／跟隨系統主題與 Edge-to-Edge 反色同步、`< 600dp` 懸浮圓角底欄、`>= 600dp` 磨砂側邊導覽軌與雙欄控制台、統一玻璃膠囊選項與主題預覽舞台。
+- 統一 `IslandEngine` 與 `DevicePerformanceProfile`：整合五大動態島狀態機、支援 60/90/120/144Hz 彈性係數適配及 **自動／高畫質／平衡／省電** 四檔渲染品質（低記憶體與省電模式自動降級即時模糊 API 31+、光暈與 `PulsingLiveDot` 脈衝動畫）。
+- 新增遊戲模式（自動隱藏或極簡收合，支援 `CATEGORY_GAME`、自訂套件清單與手動開關，並加入透明無障礙隱私說明）與本機 SAF JSON 設定備份／匯入（純 Kotlin 嚴格解析、邊界保護、舊列舉遷移，保留 `enabled` 原狀態）。
+- 效能與品質升級：修復 API 29 `MessagingStyle` `NewApi` 問題、重用 `Path` 與 `SimpleDateFormat`、動態輪詢間隔（500/1000/1500ms）、新增單色啟動圖示、84 項單元測試全數通過、Lint 0 Error，並更新中英文 `README.md`、`SECURITY.md`、`CONTRIBUTING.md` 與 Issue Templates。
+
 ## v0.2.9
 
 - Spotify 隨機播放／智慧隨機／收藏 1:1 連動（`MediaWatcher` / `AudioOutputResolver` / `IslandContent` / `BitmapUtils`）：修正指令式按鈕反向狀態判斷（含三段式智慧隨機循環）、新增 `extras` / 圖示資源名稱 / 彩色像素優先序、優先繪製播放器原生圖示（彩色保留原色、單色自動著色），並加入 `onExtrasChanged` / `onQueueChanged`、展開即刷新與 `120/350/750ms` 多段同步回查。
