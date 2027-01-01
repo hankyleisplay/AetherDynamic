@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aether.dynamic.island.ActivityKind
 import com.aether.dynamic.island.AnimationStyle
 import com.aether.dynamic.island.AppLanguage
+import com.aether.dynamic.island.AudioOutputType
 import com.aether.dynamic.island.DeviceCutoutDetector
 import com.aether.dynamic.island.DeviceCutoutProfile
 import com.aether.dynamic.island.IdleStyle
@@ -95,6 +96,8 @@ import com.aether.dynamic.island.IslandOverlayController
 import com.aether.dynamic.island.IslandService
 import com.aether.dynamic.island.IslandSettings
 import com.aether.dynamic.island.IslandThemeStyle
+import com.aether.dynamic.island.MediaCustomActionItem
+import com.aether.dynamic.island.MediaCustomActionKind
 import com.aether.dynamic.island.MediaState
 import com.aether.dynamic.island.NotificationActionItem
 import com.aether.dynamic.island.NotificationActivity
@@ -638,6 +641,9 @@ private fun InteractiveSandboxCard(
     var scene by remember { mutableStateOf(DemoScene.SPLIT) }
     var demoExpanded by remember { mutableStateOf(false) }
     var demoPlaying by remember { mutableStateOf(true) }
+    var demoShuffleOn by remember { mutableStateOf(true) }
+    var demoLiked by remember { mutableStateOf(true) }
+    var demoRepeatOn by remember { mutableStateOf(false) }
     var demoPosMs by remember { mutableLongStateOf(82_000L) }
     var demoReplyKey by remember { mutableStateOf<String?>(null) }
     var demoFlash by remember { mutableStateOf(false) }
@@ -664,6 +670,9 @@ private fun InteractiveSandboxCard(
     val demoState = remember(
         scene,
         demoPlaying,
+        demoShuffleOn,
+        demoLiked,
+        demoRepeatOn,
         demoPosMs,
         demoNow,
         demoSelectedId,
@@ -675,6 +684,9 @@ private fun InteractiveSandboxCard(
         buildDemoDisplayState(
             scene = scene,
             playing = demoPlaying,
+            shuffleOn = demoShuffleOn,
+            liked = demoLiked,
+            repeatOn = demoRepeatOn,
             positionMs = demoPosMs,
             nowMillis = demoNow,
             batteryPercent = batteryPercent,
@@ -731,6 +743,16 @@ private fun InteractiveSandboxCard(
                 onNext = { demoPosMs = 0L },
                 onPrevious = { demoPosMs = 0L },
                 onSeekTo = { demoPosMs = it },
+                onMediaCustomAction = { act ->
+                    when (act.kind) {
+                        MediaCustomActionKind.SHUFFLE -> demoShuffleOn = !demoShuffleOn
+                        MediaCustomActionKind.FAVORITE -> demoLiked = !demoLiked
+                        MediaCustomActionKind.REPEAT -> demoRepeatOn = !demoRepeatOn
+                        MediaCustomActionKind.OTHER -> Unit
+                    }
+                },
+                onToggleFavorite = { demoLiked = !demoLiked },
+                onOpenAudioOutput = { scene = DemoScene.BLUETOOTH; demoExpanded = true },
                 onPauseResumeTimer = {},
                 onAddMinuteTimer = { demoTimerEnd += 60_000L },
                 onCancelTimer = { scene = DemoScene.IDLE; demoExpanded = false },
@@ -767,6 +789,9 @@ private fun InteractiveSandboxCard(
 private fun buildDemoDisplayState(
     scene: DemoScene,
     playing: Boolean,
+    shuffleOn: Boolean,
+    liked: Boolean,
+    repeatOn: Boolean,
     positionMs: Long,
     nowMillis: Long,
     batteryPercent: Int,
@@ -786,6 +811,30 @@ private fun buildDemoDisplayState(
             positionMs = positionMs,
             durationMs = 234_000L,
             accentColor = 0xFFFF375F.toInt(),
+            customActions = listOf(
+                MediaCustomActionItem(
+                    action = "shuffle",
+                    name = strings.cdShuffle,
+                    kind = MediaCustomActionKind.SHUFFLE,
+                    isActive = shuffleOn,
+                ),
+                MediaCustomActionItem(
+                    action = "favorite",
+                    name = strings.cdFavorite,
+                    kind = MediaCustomActionKind.FAVORITE,
+                    isActive = liked,
+                ),
+                MediaCustomActionItem(
+                    action = "repeat",
+                    name = strings.cdRepeat,
+                    kind = MediaCustomActionKind.REPEAT,
+                    isActive = repeatOn,
+                ),
+            ),
+            supportsRating = true,
+            isLiked = liked,
+            outputDeviceName = "Galaxy Buds3 Pro",
+            outputDeviceType = AudioOutputType.BLUETOOTH,
         )
     )
     val timerItem = IslandItem.TimerItem(
@@ -860,7 +909,7 @@ private fun buildDemoDisplayState(
             packageName = "com.android.chrome",
             appLabel = "Chrome",
             kind = ActivityKind.DOWNLOAD,
-            title = "AetherDynamic-v0.2.6.apk",
+            title = "AetherDynamic-v0.2.7.apk",
             text = strings.demoDlText,
             accentColor = 0xFF22D3EE.toInt(),
             isOngoing = true,

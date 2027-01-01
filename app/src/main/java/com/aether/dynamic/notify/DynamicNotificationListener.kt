@@ -134,18 +134,29 @@ class DynamicNotificationListener : NotificationListenerService() {
         val isClockLike = NotificationClassifier.isClockOrTimerPackage(packageName) ||
             notification.category == Notification.CATEGORY_ALARM ||
             notification.category == "stopwatch"
-        val rvData = if (hasRemoteViews && (isClockLike || (rawTitle.isBlank() && rawText.isBlank()))) {
-            extractFromRemoteViews(packageName, notification)
+        val rvData = if (isClockLike || (hasRemoteViews && rawTitle.isBlank() && rawText.isBlank())) {
+            extractFromRemoteViews(packageName, notification, isClockLike = isClockLike)
         } else {
             RemoteViewsTimerData()
         }
-
-        val effectiveTitle = rawTitle.ifBlank { rvData.texts.firstOrNull().orEmpty() }
-        val effectiveText = rawText.ifBlank {
-            rvData.texts.firstOrNull { it != effectiveTitle }.orEmpty()
+        val nowForExtras = System.currentTimeMillis()
+        val clockExtras = if (isClockLike) {
+            extractClockExtras(extras, nowForExtras, SystemClock.elapsedRealtime())
+        } else {
+            ClockExtrasHint()
         }
-        val effectiveUsesChronometer = usesChronometer || rvData.chronometerBaseEpoch > 0L
-        val effectiveChronometerCountDown = chronometerCountDown || rvData.chronometerCountDown
+
+        val combinedRvTexts = (rvData.texts + clockExtras.texts).distinct()
+        val effectiveTitle = rawTitle.ifBlank { combinedRvTexts.firstOrNull().orEmpty() }
+        val effectiveText = rawText.ifBlank {
+            combinedRvTexts.firstOrNull { it != effectiveTitle }.orEmpty()
+        }
+        val effectiveUsesChronometer = usesChronometer ||
+            rvData.chronometerBaseEpoch > 0L ||
+            clockExtras.deadlineEpoch > 0L
+        val effectiveChronometerCountDown = chronometerCountDown ||
+            rvData.chronometerCountDown ||
+            clockExtras.deadlineEpoch > nowForExtras + 500L
 
         if (NotificationClassifier.isNoiseNotification(
                 packageName = packageName,
@@ -164,8 +175,8 @@ class DynamicNotificationListener : NotificationListenerService() {
             return@runCatching null
         }
 
-        val combinedForClassify = if (rvData.texts.isNotEmpty()) {
-            "$effectiveText ${rvData.texts.joinToString(" ")}"
+        val combinedForClassify = if (combinedRvTexts.isNotEmpty()) {
+            "$effectiveText ${combinedRvTexts.joinToString(" ")}"
         } else {
             effectiveText
         }
@@ -223,7 +234,7 @@ class DynamicNotificationListener : NotificationListenerService() {
                 text = effectiveText,
                 subText = subText,
                 shortCriticalText = shortCriticalText,
-                remoteTexts = rvData.texts,
+                remoteTexts = combinedRvTexts,
                 actionTitles = actions.map { it.title },
                 usesChronometer = effectiveUsesChronometer,
                 chronometerCountDown = effectiveChronometerCountDown,
@@ -231,6 +242,8 @@ class DynamicNotificationListener : NotificationListenerService() {
                 rvChronometerBaseEpoch = rvData.chronometerBaseEpoch,
                 postedAtMillis = if (isInitialSync) postedAt else now,
                 nowMillis = now,
+                channelId = notification.channelId,
+                extraDeadlineEpoch = clockExtras.deadlineEpoch,
             )
         } else {
             null
@@ -290,25 +303,36 @@ class DynamicNotificationListener : NotificationListenerService() {
         val texts: List<String> = emptyList(),
     )
 
+    private data class ClockExtrasHint(
+        val deadlineEpoch: Long = 0L,
+        val texts: List<String> = emptyList(),
+    )
+
     private fun extractFromRemoteViews(
         packageName: String,
         notification: Notification,
+        isClockLike: Boolean,
     ): RemoteViewsTimerData = runCatching {
         val pkgCtx = createPackageContext(packageName, Context.CONTEXT_IGNORE_SECURITY)
         val texts = mutableListOf<String>()
-        var chronoEpoch = 0L
-        var chronoCountDown = false
+        val chronoCandidates = mutableListOf<ChronometerCandidate>()
+        val now = System.currentTimeMillis()
+        val elapsedNow = SystemClock.elapsedRealtime()
 
         fun walk(view: View?) {
-            if (view == null) return
+            if (view == null || view.visibility != View.VISIBLE) return
             when (view) {
                 is Chronometer -> {
                     val base = view.base
-                    if (base > 0L && chronoEpoch == 0L) {
-                        chronoEpoch = System.currentTimeMillis() + (base - SystemClock.elapsedRealtime())
-                        chronoCountDown = view.isCountDown
-                    }
                     val t = view.text?.toString()?.trim().orEmpty()
+                    if (base > 0L) {
+                        val epoch = now + (base - elapsedNow)
+                        chronoCandidates += ChronometerCandidate(
+                            epochMillis = epoch,
+                            isCountDown = view.isCountDown,
+                            text = t,
+                        )
+                    }
                     if (t.isNotEmpty()) texts += t
                 }
                 is TextView -> if (view !is Button) {
@@ -323,25 +347,112 @@ class DynamicNotificationListener : NotificationListenerService() {
             }
         }
 
+        fun inflateAndWalk(candidates: List<android.widget.RemoteViews>) {
+            for (rv in candidates) {
+                runCatching {
+                    val container = FrameLayout(pkgCtx)
+                    val inflated = rv.apply(pkgCtx, container)
+                    walk(inflated)
+                }
+            }
+        }
+
         @Suppress("DEPRECATION")
-        val candidates = listOfNotNull(
+        val directCandidates = listOfNotNull(
             notification.bigContentView,
             notification.contentView,
             notification.headsUpContentView,
         )
-        for (rv in candidates) {
+        inflateAndWalk(directCandidates)
+
+        val directBestChrono = TimerNotificationParser.pickBestChronometer(chronoCandidates, now)
+        val directHasPositiveDuration = (TimerNotificationParser.parseBestDurationMs(texts) ?: 0L) > 0L
+
+        if (isClockLike && (directBestChrono == null && !directHasPositiveDuration)) {
             runCatching {
-                val container = FrameLayout(pkgCtx)
-                val inflated = rv.apply(pkgCtx, container)
-                walk(inflated)
+                val recovered = Notification.Builder.recoverBuilder(this, notification)
+                val recoveredViews = listOfNotNull(
+                    runCatching { recovered.createBigContentView() }.getOrNull(),
+                    runCatching { recovered.createContentView() }.getOrNull(),
+                    runCatching { recovered.createHeadsUpContentView() }.getOrNull(),
+                )
+                inflateAndWalk(recoveredViews)
             }
         }
+
+        val bestChrono = TimerNotificationParser.pickBestChronometer(chronoCandidates, now)
         RemoteViewsTimerData(
-            chronometerBaseEpoch = chronoEpoch,
-            chronometerCountDown = chronoCountDown,
+            chronometerBaseEpoch = bestChrono?.epochMillis ?: 0L,
+            chronometerCountDown = bestChrono?.isCountDown ?: false,
             texts = texts.distinct(),
         )
     }.getOrDefault(RemoteViewsTimerData())
+
+    @Suppress("DEPRECATION")
+    private fun extractClockExtras(
+        extras: Bundle,
+        nowMillis: Long,
+        elapsedRealtimeMs: Long,
+    ): ClockExtrasHint {
+        val texts = mutableListOf<String>()
+        var bestDeadline = 0L
+        var fallbackDurationDeadline = 0L
+        val maxHorizon = 48L * 3_600_000L
+        val keyRegex = Regex("""end|target|expire|finish|deadline|chrono|base|remain|left|duration|countdown|timer""")
+
+        fun considerLong(keyLower: String, value: Long) {
+            if (value <= 0L || !keyRegex.containsMatchIn(keyLower)) return
+            when {
+                value in (nowMillis + 1_500L)..(nowMillis + maxHorizon) -> {
+                    if (bestDeadline == 0L || value < bestDeadline) {
+                        bestDeadline = value
+                    }
+                }
+                (keyLower.contains("base") || keyLower.contains("chrono")) &&
+                    value in (elapsedRealtimeMs + 1_500L)..(elapsedRealtimeMs + maxHorizon) -> {
+                    val epoch = nowMillis + (value - elapsedRealtimeMs)
+                    if (bestDeadline == 0L || epoch < bestDeadline) {
+                        bestDeadline = epoch
+                    }
+                }
+                (keyLower.contains("remain") || keyLower.contains("left") || keyLower.contains("duration")) &&
+                    value in 1_000L..maxHorizon -> {
+                    val epoch = nowMillis + value
+                    if (fallbackDurationDeadline == 0L) {
+                        fallbackDurationDeadline = epoch
+                    }
+                }
+            }
+        }
+
+        fun scanBundle(bundle: Bundle, depth: Int) {
+            if (depth > 1) return
+            val keys = runCatching { bundle.keySet().toList() }.getOrDefault(emptyList())
+            for (key in keys) {
+                val lower = key.lowercase()
+                val raw = runCatching { bundle.get(key) }.getOrNull() ?: continue
+                when (raw) {
+                    is Bundle -> scanBundle(raw, depth + 1)
+                    is Long -> considerLong(lower, raw)
+                    is Int -> if (lower.contains("remain") || lower.contains("left") || lower.contains("duration")) {
+                        considerLong(lower, raw.toLong())
+                    }
+                    is CharSequence -> {
+                        val s = raw.toString().trim()
+                        if (s.isNotEmpty() && s.length <= 96 && !s.startsWith("com.") && !s.startsWith("android.")) {
+                            texts += s
+                        }
+                    }
+                }
+            }
+        }
+
+        scanBundle(extras, depth = 0)
+        return ClockExtrasHint(
+            deadlineEpoch = if (bestDeadline > 0L) bestDeadline else fallbackDurationDeadline,
+            texts = texts.distinct(),
+        )
+    }
 
     private data class RichTextResult(
         val title: String,

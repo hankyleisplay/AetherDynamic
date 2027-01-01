@@ -15,9 +15,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,7 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -39,11 +47,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -79,12 +90,14 @@ fun <T> islandMorphSpringSpec(style: AnimationStyle, expanding: Boolean): Spring
         }
     }
 
-/** 計算膠囊底色與邊框色彩組合 */
+/** 計算膠囊底色、鏡面邊框與內部微光強度組合 */
 data class IslandVisualPalette(
     val fillBrush: Brush,
     val borderBrush: Brush,
     val glowColor: Color,
     val solidFallback: Color,
+    val innerAmbientAlpha: Float = 0f,
+    val topSpecularAlpha: Float = 0f,
 )
 
 fun resolveIslandPalette(
@@ -95,37 +108,53 @@ fun resolveIslandPalette(
     glowPulse: Float,
 ): IslandVisualPalette = when (themeStyle) {
     IslandThemeStyle.APPLE_OLED -> {
-        val rimAlpha = if (expanded) 0.14f else 0.08f
-        IslandVisualPalette(
-            fillBrush = Brush.verticalGradient(
+        val fill = if (expanded) {
+            Brush.verticalGradient(
+                listOf(Color(0xF50B0D14), Color(0xF8040508), Color(0xFC000000))
+            )
+        } else {
+            Brush.verticalGradient(
                 listOf(Color(0xFF000000), Color(0xFF000000))
-            ),
+            )
+        }
+        val topRim = if (expanded) 0.24f else 0.14f
+        IslandVisualPalette(
+            fillBrush = fill,
             borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = rimAlpha),
-                    Color.White.copy(alpha = rimAlpha * 0.45f),
+                    Color.White.copy(alpha = topRim),
+                    Color.White.copy(alpha = topRim * 0.34f),
+                    Color.White.copy(alpha = 0.04f),
                 )
             ),
-            glowColor = Color.Black,
+            glowColor = if (edgeGlowEnabled) accentColor else Color.Black,
             solidFallback = Color.Black,
+            innerAmbientAlpha = if (expanded) 0.22f else 0.13f,
+            topSpecularAlpha = if (expanded) 0.24f else 0.14f,
         )
     }
 
     IslandThemeStyle.DYNAMIC_GLOW -> {
-        // 純黑 OLED 核心，移除生硬的中央色塊；僅在展開時於頂緣保留極淡微光折射
-        val topSheen = if (expanded) accentColor.copy(alpha = 0.075f) else Color.Black
+        val topSheen = if (expanded) {
+            lerpColor(Color(0xF2080A10), accentColor, 0.14f)
+        } else {
+            lerpColor(Color(0xFF000000), accentColor, 0.08f)
+        }
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
-                listOf(topSheen, Color(0xFF000000), Color(0xFF000000))
+                listOf(topSheen, Color(0xF604050A), Color(0xFA000000))
             ),
             borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (expanded) 0.10f else 0.05f),
-                    Color.White.copy(alpha = 0.03f),
+                    Color.White.copy(alpha = if (expanded) 0.22f else 0.14f),
+                    accentColor.copy(alpha = 0.18f + 0.12f * glowPulse),
+                    Color.White.copy(alpha = 0.05f),
                 )
             ),
             glowColor = accentColor,
             solidFallback = Color.Black,
+            innerAmbientAlpha = if (expanded) 0.30f else 0.18f,
+            topSpecularAlpha = if (expanded) 0.26f else 0.16f,
         )
     }
 
@@ -133,20 +162,22 @@ fun resolveIslandPalette(
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
                 listOf(
-                    Color(0xEE183346),
-                    Color(0xF20B1726),
-                    Color(0xF5050B14),
+                    Color(0xEE183349),
+                    Color(0xF20A1626),
+                    Color(0xF6050B14),
                 )
             ),
             borderBrush = Brush.linearGradient(
                 listOf(
-                    Color(0xCCE0F9FF),
-                    accentColor.copy(alpha = 0.36f + 0.18f * glowPulse),
-                    Color(0x884CC9F0),
+                    Color(0xD8E6FBFF),
+                    accentColor.copy(alpha = 0.42f + 0.18f * glowPulse),
+                    Color(0x994CC9F0),
                 )
             ),
             glowColor = accentColor,
             solidFallback = Color(0xEE0B1726),
+            innerAmbientAlpha = if (expanded) 0.28f else 0.18f,
+            topSpecularAlpha = if (expanded) 0.32f else 0.20f,
         )
     }
 }
@@ -627,7 +658,320 @@ fun AppleContentTransition(
     }
 }
 
-private fun shiftHue(color: Color, degrees: Float): Color {
+/**
+ * Liquid-obsidian glass overlay rendered inside the Dynamic Island capsule:
+ * adds soft activity-tinted radial ambient bloom and a crisp top-edge specular catchlight
+ * so both compact pills and expanded cards have flagship glass depth like Apple / One UI 9 Now Bar.
+ */
+@Composable
+fun IslandLiquidGlassOverlay(
+    accentColor: Color,
+    expanded: Boolean,
+    isIdle: Boolean,
+    innerAmbientAlpha: Float,
+    topSpecularAlpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+        val w = size.width
+        val h = size.height
+
+        if (!isIdle && innerAmbientAlpha > 0.005f) {
+            if (expanded) {
+                val c1 = accentColor
+                val c2 = shiftHue(accentColor, 38f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            c1.copy(alpha = innerAmbientAlpha),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.16f, h * 0.10f),
+                        radius = w * 0.72f,
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            c2.copy(alpha = innerAmbientAlpha * 0.65f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.88f, h * 0.92f),
+                        radius = w * 0.62f,
+                    )
+                )
+            } else {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = innerAmbientAlpha * 0.85f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.14f, h * 0.5f),
+                        radius = h * 1.9f,
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            shiftHue(accentColor, 30f).copy(alpha = innerAmbientAlpha * 0.55f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(w * 0.88f, h * 0.5f),
+                        radius = h * 1.7f,
+                    )
+                )
+            }
+        }
+
+        if (topSpecularAlpha > 0.005f) {
+            val sheenHeight = if (expanded) h * 0.28f else h * 0.42f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = topSpecularAlpha * 0.24f),
+                        Color.White.copy(alpha = topSpecularAlpha * 0.05f),
+                        Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = sheenHeight.coerceAtLeast(1f),
+                ),
+                size = Size(w, sheenHeight.coerceAtLeast(1f)),
+            )
+            // Fine top catchlight streak
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = topSpecularAlpha * 0.72f),
+                        Color.Transparent,
+                    ),
+                    startX = w * 0.12f,
+                    endX = w * 0.88f,
+                ),
+                start = Offset(w * 0.12f, 1.dp.toPx()),
+                end = Offset(w * 0.88f, 1.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * One UI 9-style colorful animated waveform seek bar:
+ * - Played segment flows smoothly as a multi-stop album-colored wave with soft neon bloom
+ * - Flattens gracefully into a crisp glowing bar when paused (zero idle CPU burn)
+ * - Consumes tap and horizontal drag gestures so parent card swipe does not conflict
+ */
+@Composable
+fun OneUi9WaveformSeekBar(
+    progress: Float,
+    isPlaying: Boolean,
+    accentColor: Color,
+    multicolor: Boolean,
+    onSeekFraction: (Float) -> Unit,
+    onSeekFinished: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnSeekFraction by rememberUpdatedState(onSeekFraction)
+    val currentOnSeekFinished by rememberUpdatedState(onSeekFinished)
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
+
+    val smoothProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = LinearEasing),
+        label = "waveformSeekProgress",
+    )
+    val displayedProgress = if (isDragging) dragFraction else smoothProgress
+
+    val waveAmp by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "waveformSeekAmp",
+    )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.28f else 1f,
+        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        label = "waveformThumbScale",
+    )
+
+    var phase by remember { mutableFloatStateOf(0f) }
+    val shouldAnimatePhase = isPlaying || waveAmp > 0.01f
+    LaunchedEffect(shouldAnimatePhase) {
+        if (!shouldAnimatePhase) return@LaunchedEffect
+        var lastFrameMs = -1L
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (lastFrameMs >= 0L) {
+                    val dt = (frameMs - lastFrameMs).coerceIn(0L, 64L)
+                    phase = (phase + dt * 0.0052f) % (PI.toFloat() * 40f)
+                }
+                lastFrameMs = frameMs
+            }
+        }
+    }
+
+    val waveColors = remember(accentColor, multicolor) {
+        if (multicolor) {
+            val c0 = shiftHue(accentColor, -34f)
+            val c1 = accentColor
+            val c2 = shiftHue(accentColor, 32f)
+            val c3 = lerpColor(shiftHue(accentColor, 62f), Color.White, 0.25f)
+            listOf(c0, c1, c2, c3)
+        } else {
+            listOf(
+                lerpColor(accentColor, Color.White, 0.15f),
+                Color.White,
+            )
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    down.consume()
+                    val initial = (down.position.x / w).coerceIn(0f, 1f)
+                    isDragging = true
+                    dragFraction = initial
+                    currentOnSeekFraction(initial)
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                            ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            val finalFrac = (change.position.x / w).coerceIn(0f, 1f)
+                            dragFraction = finalFrac
+                            isDragging = false
+                            currentOnSeekFinished(finalFrac)
+                            break
+                        } else {
+                            change.consume()
+                            val nextFrac = (change.position.x / w).coerceIn(0f, 1f)
+                            dragFraction = nextFrac
+                            currentOnSeekFraction(nextFrac)
+                        }
+                    }
+                }
+            },
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp),
+        ) {
+            if (size.width <= 4f || size.height <= 4f) return@Canvas
+            val padX = 5.dp.toPx()
+            val trackW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val thumbX = padX + trackW * displayedProgress.coerceIn(0f, 1f)
+
+            // Unplayed frosted glass track
+            val unplayedStart = (thumbX + 5.dp.toPx()).coerceAtMost(size.width - padX)
+            if (unplayedStart < size.width - padX) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.22f),
+                    start = Offset(unplayedStart, cy),
+                    end = Offset(size.width - padX, cy),
+                    strokeWidth = 2.8.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            // Played animated glowing waveform
+            val playedSpan = (thumbX - padX).coerceAtLeast(0f)
+            if (playedSpan > 0.5f) {
+                val maxAmpPx = 4.6.dp.toPx() * waveAmp
+                val stepPx = 3.dp.toPx()
+                val wavelength1 = 22.dp.toPx()
+                val wavelength2 = 12.5.dp.toPx()
+                val envelopeEdge = 10.dp.toPx()
+                val wavePath = Path()
+                var x = 0f
+                var first = true
+                while (x <= playedSpan) {
+                    val envStart = (x / envelopeEdge).coerceIn(0f, 1f)
+                    val envEnd = ((playedSpan - x) / envelopeEdge).coerceIn(0f, 1f)
+                    val env = minOf(envStart, envEnd)
+                    val w1 = sin((x / wavelength1) * (2f * PI.toFloat()) - phase)
+                    val w2 = sin((x / wavelength2) * (2f * PI.toFloat()) - phase * 1.35f)
+                    val y = cy + (w1 * 0.72f + w2 * 0.28f) * maxAmpPx * env
+                    if (first) {
+                        wavePath.moveTo(padX + x, y)
+                        first = false
+                    } else {
+                        wavePath.lineTo(padX + x, y)
+                    }
+                    x += stepPx
+                }
+                wavePath.lineTo(thumbX, cy)
+
+                val waveBrush = Brush.horizontalGradient(
+                    colors = waveColors,
+                    startX = padX,
+                    endX = (padX + trackW).coerceAtLeast(padX + 1f),
+                )
+                // Soft outer neon bloom
+                drawPath(
+                    path = wavePath,
+                    brush = waveBrush,
+                    alpha = 0.28f,
+                    style = Stroke(width = 7.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                // Crisp luminous wave core
+                drawPath(
+                    path = wavePath,
+                    brush = waveBrush,
+                    alpha = 0.96f,
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                // Fine white specular highlight
+                drawPath(
+                    path = wavePath,
+                    color = Color.White.copy(alpha = 0.34f),
+                    style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+
+            // Glowing vertical capsule thumb
+            val haloR = 11.dp.toPx() * thumbScale
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentColor.copy(alpha = if (isDragging) 0.56f else 0.36f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(thumbX, cy),
+                    radius = haloR,
+                ),
+                radius = haloR,
+                center = Offset(thumbX, cy),
+            )
+            val capsuleW = 4.2.dp.toPx() * (0.95f + 0.15f * (thumbScale - 1f))
+            val capsuleH = 14.dp.toPx() * thumbScale
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(thumbX - capsuleW / 2f, cy - capsuleH / 2f),
+                size = Size(capsuleW, capsuleH),
+                cornerRadius = CornerRadius(capsuleW / 2f, capsuleW / 2f),
+            )
+        }
+    }
+}
+
+internal fun shiftHue(color: Color, degrees: Float): Color {
     val hsv = FloatArray(3)
     val argb = android.graphics.Color.argb(
         (color.alpha * 255).toInt(),
@@ -642,7 +986,7 @@ private fun shiftHue(color: Color, degrees: Float): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-private fun lerpColor(a: Color, b: Color, t: Float): Color {
+internal fun lerpColor(a: Color, b: Color, t: Float): Color {
     val f = t.coerceIn(0f, 1f)
     return Color(
         red = a.red + (b.red - a.red) * f,

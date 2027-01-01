@@ -272,6 +272,33 @@ object Prefs {
     }
 }
 
+/** Active audio output device category for the music player pill */
+enum class AudioOutputType {
+    PHONE,
+    BLUETOOTH,
+    WIRED,
+    USB,
+    SPEAKER_CAST,
+}
+
+/** Semantic category for PlaybackState.CustomAction buttons */
+enum class MediaCustomActionKind {
+    SHUFFLE,
+    FAVORITE,
+    REPEAT,
+    OTHER,
+}
+
+/** Custom action exposed by a MediaSession (e.g., Shuffle, Favorite, Repeat) */
+data class MediaCustomActionItem(
+    val action: String,
+    val name: String,
+    val icon: Bitmap? = null,
+    val kind: MediaCustomActionKind = MediaCustomActionKind.OTHER,
+    val isActive: Boolean = false,
+    val rawAction: android.media.session.PlaybackState.CustomAction? = null,
+)
+
 /** 播放中媒體狀態（由 MediaWatcher 更新） */
 data class MediaState(
     val packageName: String = "",
@@ -284,6 +311,11 @@ data class MediaState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val accentColor: Int = 0xFF22D3EE.toInt(),
+    val customActions: List<MediaCustomActionItem> = emptyList(),
+    val supportsRating: Boolean = false,
+    val isLiked: Boolean = false,
+    val outputDeviceName: String = "",
+    val outputDeviceType: AudioOutputType = AudioOutputType.PHONE,
 )
 
 /** 通知快捷動作按鈕（支援 Direct Reply） */
@@ -459,14 +491,17 @@ object IslandBus {
     }
 
     fun upsertNotification(activity: NotificationActivity) {
+        val now = System.currentTimeMillis()
         _notifications.update { current ->
+            val existing = current.firstOrNull { it.key == activity.key }
+            val stabilized = com.aether.dynamic.notify.TimerClockStabilizer.stabilize(existing, activity, now)
             val filtered = current.filterNot { it.key == activity.key }
-            (listOf(activity) + filtered)
+            (listOf(stabilized) + filtered)
                 .sortedByDescending { it.postedAtMillis }
                 .take(MAX_NOTIFICATIONS)
         }
         // 新通知到達時若原本手動收合過同一 key，允許再次彈出
-        if (_manualCollapsedAutoKey.value == activity.key && activity.autoExpandUntilMillis > System.currentTimeMillis()) {
+        if (_manualCollapsedAutoKey.value == activity.key && activity.autoExpandUntilMillis > now) {
             _manualCollapsedAutoKey.value = null
         }
     }
@@ -482,9 +517,20 @@ object IslandBus {
     }
 
     fun replaceAllNotifications(activities: List<NotificationActivity>) {
-        _notifications.value = activities
-            .sortedByDescending { it.postedAtMillis }
-            .take(MAX_NOTIFICATIONS)
+        val now = System.currentTimeMillis()
+        _notifications.update { current ->
+            val existingByKey = current.associateBy { it.key }
+            activities
+                .map { incoming ->
+                    com.aether.dynamic.notify.TimerClockStabilizer.stabilize(
+                        existingByKey[incoming.key],
+                        incoming,
+                        now,
+                    )
+                }
+                .sortedByDescending { it.postedAtMillis }
+                .take(MAX_NOTIFICATIONS)
+        }
     }
 
     fun dismissNotification(key: String) {

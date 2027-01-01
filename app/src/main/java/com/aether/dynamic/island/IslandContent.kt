@@ -2,6 +2,7 @@ package com.aether.dynamic.island
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -43,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -51,10 +53,13 @@ import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Navigation
@@ -63,16 +68,18 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -84,6 +91,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -102,7 +110,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -113,6 +120,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -216,6 +224,9 @@ fun IslandCapsule(
     cutoutWidthDp: Int = 0,
     cutoutPosition: CutoutPosition = CutoutPosition.BEZEL_NO_CUTOUT,
     hasFlashlight: Boolean? = null,
+    onMediaCustomAction: (MediaCustomActionItem) -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
+    onOpenAudioOutput: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -431,15 +442,23 @@ fun IslandCapsule(
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
                     .shadow(
-                        elevation = if (expanded) 20.dp else 8.dp,
+                        elevation = if (expanded) 24.dp else 10.dp,
                         shape = shape,
-                        ambientColor = palette.glowColor.copy(alpha = if (expanded) 0.28f else 0.14f),
-                        spotColor = palette.glowColor.copy(alpha = if (expanded) 0.34f else 0.18f),
+                        ambientColor = if (primary !is IslandItem.IdleItem) {
+                            accent.copy(alpha = if (expanded) 0.34f else 0.18f)
+                        } else {
+                            Color.Black.copy(alpha = 0.25f)
+                        },
+                        spotColor = if (primary !is IslandItem.IdleItem) {
+                            palette.glowColor.copy(alpha = if (expanded) 0.42f else 0.24f)
+                        } else {
+                            Color.Black.copy(alpha = 0.30f)
+                        },
                     )
                     .clip(shape)
                     .background(palette.fillBrush)
                     .border(
-                        width = if (showAuraBorder) 0.dp else 0.75.dp,
+                        width = if (showAuraBorder) 0.dp else 0.85.dp,
                         brush = palette.borderBrush,
                         shape = shape,
                     )
@@ -499,23 +518,24 @@ fun IslandCapsule(
                         }
                     },
             ) {
-                // 展開音樂卡：封面柔焦氛圍底圖
+                // 展開音樂卡：全幅鮮明柔焦封面氛圍底圖 + 保色漸層遮罩
                 val musicArt = (primary as? IslandItem.MusicItem)?.media?.art
                     ?.takeIf { !it.isRecycled }
-                if (expanded && settings.albumArtBlurBg && musicArt != null) {
+                val hasMusicBackdrop = expanded && settings.albumArtBlurBg && musicArt != null
+                if (hasMusicBackdrop) {
                     Image(
-                        painter = BitmapPainter(musicArt.asImageBitmap()),
+                        painter = BitmapPainter(musicArt!!.asImageBitmap()),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .matchParentSize()
                             .graphicsLayer {
-                                scaleX = 1.32f
-                                scaleY = 1.32f
-                                alpha = 0.54f
+                                scaleX = 1.38f
+                                scaleY = 1.38f
+                                alpha = 0.68f
                             }
                             .then(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(32.dp)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(38.dp)
                                 else Modifier
                             ),
                     )
@@ -525,15 +545,26 @@ fun IslandCapsule(
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.Black.copy(alpha = 0.44f),
-                                        Color.Black.copy(alpha = 0.78f),
+                                        lerpColor(Color.Black, accent, 0.20f).copy(alpha = 0.30f),
+                                        Color.Black.copy(alpha = 0.56f),
+                                        Color.Black.copy(alpha = 0.80f),
                                     )
                                 )
                             )
                     )
                 }
 
-                // Apple Intelligence 流光細環邊框（僅於動態彩光 / Aether 玻璃顯示，保持純黑 OLED 俐落純淨）
+                // 液態黑曜石玻璃層：方向性微光與頂緣鏡面反光（比照 Apple / One UI 9 Now Bar 質感）
+                IslandLiquidGlassOverlay(
+                    accentColor = accent,
+                    expanded = expanded,
+                    isIdle = primary is IslandItem.IdleItem,
+                    innerAmbientAlpha = if (hasMusicBackdrop) palette.innerAmbientAlpha * 0.45f else palette.innerAmbientAlpha,
+                    topSpecularAlpha = palette.topSpecularAlpha,
+                    modifier = Modifier.matchParentSize(),
+                )
+
+                // Apple Intelligence 流光細環邊框（僅於動態彩光 / Aether 玻璃顯示）
                 if (showAuraBorder) {
                     AppleAmbientAuraBorder(
                         color = accent,
@@ -541,9 +572,9 @@ fun IslandCapsule(
                         topCornerRadius = safeTopCorner,
                         enabled = true,
                         intensity = if (settings.themeStyle == IslandThemeStyle.DYNAMIC_GLOW) {
-                            if (expanded) 0.88f else 0.80f
+                            if (expanded) 0.92f else 0.84f
                         } else {
-                            if (expanded) 0.55f else 0.45f
+                            if (expanded) 0.62f else 0.52f
                         },
                         modifier = Modifier.matchParentSize(),
                     )
@@ -596,6 +627,9 @@ fun IslandCapsule(
                             onNext = onNext,
                             onPrevious = onPrevious,
                             onSeekTo = onSeekTo,
+                            onMediaCustomAction = onMediaCustomAction,
+                            onToggleFavorite = onToggleFavorite,
+                            onOpenAudioOutput = onOpenAudioOutput,
                             onPauseResumeTimer = onPauseResumeTimer,
                             onAddMinuteTimer = onAddMinuteTimer,
                             onCancelTimer = onCancelTimer,
@@ -940,6 +974,7 @@ private fun CompactIslandBody(
                         rotating = settings.rotatingArtwork && item.media.isPlaying,
                         accentColor = accent,
                         strings = strings,
+                        borderAlpha = 0.22f,
                     )
                     if (centerHoleGap <= 0.dp) {
                         Text(
@@ -990,11 +1025,13 @@ private fun CompactIslandBody(
                 !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
                 else -> 0.72f
             }
-            val timeLabel = if (item.remainingMs == 0L && item.displayFallback.isNotBlank()) {
-                item.displayFallback
-            } else {
-                Format.durationWithHours(item.remainingMs)
-            }
+            val timerTextStyle = islandTextStyle(
+                fontSize = (13f * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = timerTint,
+                lineHeightMultiplier = 1.15f,
+                tabularNums = true,
+            )
             CutoutAwareCompactRow(
                 centerHoleGap = centerHoleGap,
                 pillHeight = pillHeight,
@@ -1021,19 +1058,7 @@ private fun CompactIslandBody(
                     }
                 },
                 right = {
-                    Text(
-                        text = timeLabel,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        style = islandTextStyle(
-                            fontSize = (13f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = timerTint,
-                            lineHeightMultiplier = 1.15f,
-                            tabularNums = true,
-                        ),
-                    )
+                    LiveCountdownText(item = item, style = timerTextStyle)
                 },
             )
         }
@@ -1565,6 +1590,9 @@ private fun ExpandedIslandBody(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onMediaCustomAction: (MediaCustomActionItem) -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
+    onOpenAudioOutput: () -> Unit = {},
     onPauseResumeTimer: () -> Unit,
     onAddMinuteTimer: () -> Unit,
     onCancelTimer: () -> Unit,
@@ -1594,6 +1622,9 @@ private fun ExpandedIslandBody(
                 onNext = onNext,
                 onPrevious = onPrevious,
                 onSeekTo = onSeekTo,
+                onMediaCustomAction = onMediaCustomAction,
+                onToggleFavorite = onToggleFavorite,
+                onOpenAudioOutput = onOpenAudioOutput,
             )
 
             is IslandItem.NotificationItem -> NotificationExpanded(
@@ -1734,13 +1765,37 @@ private fun MusicExpanded(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onMediaCustomAction: (MediaCustomActionItem) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpenAudioOutput: () -> Unit,
 ) {
     val accent = Color(media.accentColor)
     val artScale by animateFloatAsState(
-        targetValue = if (media.isPlaying) 1f else 0.88f,
+        targetValue = if (media.isPlaying) 1f else 0.90f,
         animationSpec = islandSpringSpec(settings.animationStyle),
         label = "artPauseScale",
     )
+    val flanking = remember(media.customActions, media.supportsRating) {
+        AudioOutputResolver.selectFlankingActions(media.customActions, media.supportsRating)
+    }
+    val outputLabel = media.outputDeviceName.ifBlank {
+        when (media.outputDeviceType) {
+            AudioOutputType.BLUETOOTH -> strings.btDeviceFallback
+            AudioOutputType.USB -> strings.audioOutputUsb
+            AudioOutputType.WIRED -> strings.audioOutputWired
+            AudioOutputType.SPEAKER_CAST -> strings.audioOutputCast
+            AudioOutputType.PHONE -> strings.audioOutputPhone
+        }
+    }
+    val outputIcon = when (media.outputDeviceType) {
+        AudioOutputType.BLUETOOTH -> Icons.Filled.Headphones
+        AudioOutputType.USB -> Icons.Filled.Usb
+        AudioOutputType.WIRED -> Icons.Filled.Headset
+        AudioOutputType.SPEAKER_CAST -> Icons.Filled.Cast
+        AudioOutputType.PHONE -> Icons.Filled.Smartphone
+    }
+
+    // Top row: Squircle artwork + Track metadata + Audio Output Device Pill (+ extra action chips)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1752,16 +1807,23 @@ private fun MusicExpanded(
                     scaleX = artScale
                     scaleY = artScale
                 }
+                .shadow(
+                    elevation = 14.dp,
+                    shape = RoundedCornerShape(16.dp),
+                    ambientColor = accent.copy(alpha = 0.42f),
+                    spotColor = accent.copy(alpha = 0.48f),
+                )
                 .clickable { onOpenApp() }
         ) {
             ArtworkAvatar(
                 bitmap = media.art,
                 fallbackIcon = media.appIcon,
-                size = 58.dp,
-                cornerRadius = 15.dp,
+                size = 62.dp,
+                cornerRadius = 16.dp,
                 rotating = settings.rotatingArtwork && media.isPlaying,
                 accentColor = accent,
                 strings = strings,
+                borderAlpha = 0.24f,
             )
         }
         Column(
@@ -1775,8 +1837,8 @@ private fun MusicExpanded(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     lineHeightMultiplier = 1.24f,
                 ),
@@ -1788,42 +1850,95 @@ private fun MusicExpanded(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
-                    fontSize = 13.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = Color.White.copy(alpha = 0.78f),
                     lineHeightMultiplier = 1.22f,
                 ),
             )
         }
-        AppleWaveform(
-            playing = media.isPlaying,
-            accentColor = accent,
-            multicolor = settings.multicolorVisualizer,
-            scale = 1.25f,
-        )
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Audio output device pill + live micro waveform
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .clickable(onClick = onOpenAudioOutput)
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+            ) {
+                Icon(
+                    imageVector = outputIcon,
+                    contentDescription = strings.cdAudioOutput,
+                    tint = if (media.outputDeviceType == AudioOutputType.BLUETOOTH) {
+                        shiftHue(accent, 18f)
+                    } else {
+                        Color.White.copy(alpha = 0.92f)
+                    },
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = outputLabel,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.94f),
+                        lineHeightMultiplier = 1.15f,
+                    ),
+                    modifier = Modifier.widthIn(max = 88.dp),
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                flanking.extra.forEach { extra ->
+                    MediaFlankActionButton(
+                        action = extra,
+                        accent = accent,
+                        strings = strings,
+                        size = 26.dp,
+                        iconSize = 15.dp,
+                        onClick = { onMediaCustomAction(extra) },
+                    )
+                }
+                AppleWaveform(
+                    playing = media.isPlaying,
+                    accentColor = accent,
+                    multicolor = settings.multicolorVisualizer,
+                    scale = 1.05f,
+                    barHeightDp = 14f,
+                )
+            }
+        }
     }
 
+    // One UI 9 colorful animated waveform seekbar
     if (media.durationMs > 0L) {
-        var draggingPos by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
-        val currentFraction = draggingPos ?: (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
-        val displayPosMs = (currentFraction * media.durationMs).toLong()
+        var draggingFraction by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
+        val baseFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
+        val displayFraction = draggingFraction ?: baseFraction
+        val displayPosMs = (displayFraction * media.durationMs).toLong()
 
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            Slider(
-                value = currentFraction,
-                onValueChange = { draggingPos = it },
-                onValueChangeFinished = {
-                    draggingPos?.let { f -> onSeekTo((f * media.durationMs).toLong()) }
-                    draggingPos = null
+            OneUi9WaveformSeekBar(
+                progress = baseFraction,
+                isPlaying = media.isPlaying,
+                accentColor = accent,
+                multicolor = settings.multicolorVisualizer,
+                onSeekFraction = { draggingFraction = it },
+                onSeekFinished = { f ->
+                    draggingFraction = null
+                    onSeekTo((f * media.durationMs).toLong())
                 },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp),
             )
             Row(Modifier.fillMaxWidth()) {
                 Text(
@@ -1833,7 +1948,7 @@ private fun MusicExpanded(
                     style = islandTextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.66f),
+                        color = Color.White.copy(alpha = 0.72f),
                         lineHeightMultiplier = 1.15f,
                         tabularNums = true,
                     ),
@@ -1846,7 +1961,7 @@ private fun MusicExpanded(
                     style = islandTextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.66f),
+                        color = Color.White.copy(alpha = 0.72f),
                         lineHeightMultiplier = 1.15f,
                         tabularNums = true,
                     ),
@@ -1855,37 +1970,217 @@ private fun MusicExpanded(
         }
     }
 
+    // One UI 9 5-button transport deck: [Shuffle/Custom] — (Prev) (Play/Pause) (Next) — [Favorite/Rating/Custom]
     Row(
-        horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        if (flanking.left != null) {
+            MediaFlankActionButton(
+                action = flanking.left,
+                accent = accent,
+                strings = strings,
+                size = 40.dp,
+                iconSize = 21.dp,
+                onClick = { onMediaCustomAction(flanking.left) },
+            )
+        } else {
+            Spacer(Modifier.size(40.dp))
+        }
+
         SpringCircleButton(
             icon = Icons.Filled.SkipPrevious,
             contentDescription = strings.cdPrevious,
             size = 44.dp,
             iconSize = 24.dp,
-            background = Color.White.copy(alpha = 0.10f),
+            background = Color.White.copy(alpha = 0.14f),
             tint = Color.White,
+            borderColor = Color.White.copy(alpha = 0.22f),
             onClick = onPrevious,
         )
-        SpringCircleButton(
-            icon = if (media.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (media.isPlaying) strings.cdPause else strings.cdPlay,
-            size = 54.dp,
-            iconSize = 30.dp,
-            background = Color.White,
-            tint = Color.Black,
-            onClick = onPlayPause,
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.shadow(
+                elevation = 16.dp,
+                shape = CircleShape,
+                ambientColor = accent.copy(alpha = 0.45f),
+                spotColor = accent.copy(alpha = 0.55f),
+            ),
+        ) {
+            SpringCircleButton(
+                icon = if (media.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (media.isPlaying) strings.cdPause else strings.cdPlay,
+                size = 56.dp,
+                iconSize = 31.dp,
+                background = Color.White,
+                tint = Color.Black,
+                borderColor = Color.White.copy(alpha = 0.65f),
+                hasGlassSheen = false,
+                onClick = onPlayPause,
+            )
+        }
         SpringCircleButton(
             icon = Icons.Filled.SkipNext,
             contentDescription = strings.cdNext,
             size = 44.dp,
             iconSize = 24.dp,
-            background = Color.White.copy(alpha = 0.10f),
+            background = Color.White.copy(alpha = 0.14f),
             tint = Color.White,
+            borderColor = Color.White.copy(alpha = 0.22f),
             onClick = onNext,
+        )
+
+        when {
+            flanking.right != null -> {
+                MediaFlankActionButton(
+                    action = flanking.right,
+                    accent = accent,
+                    strings = strings,
+                    size = 40.dp,
+                    iconSize = 21.dp,
+                    isLikedOverride = if (flanking.right.kind == MediaCustomActionKind.FAVORITE) {
+                        flanking.right.isActive || media.isLiked
+                    } else null,
+                    onClick = { onMediaCustomAction(flanking.right) },
+                )
+            }
+            flanking.useRatingForRight -> {
+                MediaRatingHeartButton(
+                    liked = media.isLiked,
+                    contentDescription = strings.cdFavorite,
+                    size = 40.dp,
+                    iconSize = 21.dp,
+                    onClick = onToggleFavorite,
+                )
+            }
+            else -> Spacer(Modifier.size(40.dp))
+        }
+    }
+}
+
+@Composable
+private fun MediaFlankActionButton(
+    action: MediaCustomActionItem,
+    accent: Color,
+    strings: AppStrings,
+    size: Dp,
+    iconSize: Dp,
+    isLikedOverride: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    val active = isLikedOverride ?: action.isActive
+    val tint = when {
+        action.kind == MediaCustomActionKind.FAVORITE && active -> Color(0xFFFF4D6D)
+        active -> shiftHue(accent, 14f)
+        else -> Color.White.copy(alpha = 0.80f)
+    }
+    val cd = action.name.ifBlank {
+        when (action.kind) {
+            MediaCustomActionKind.SHUFFLE -> strings.cdShuffle
+            MediaCustomActionKind.FAVORITE -> strings.cdFavorite
+            MediaCustomActionKind.REPEAT -> strings.cdRepeat
+            MediaCustomActionKind.OTHER -> strings.cdMusic
+        }
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.84f else 1f,
+        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        label = "flankPress",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(if (active) tint.copy(alpha = 0.20f) else Color.Transparent)
+            .then(
+                if (active) Modifier.border(0.75.dp, tint.copy(alpha = 0.42f), CircleShape)
+                else Modifier
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = tint),
+                onClick = onClick,
+            ),
+    ) {
+        val vector: ImageVector? = when (action.kind) {
+            MediaCustomActionKind.SHUFFLE -> Icons.Filled.Shuffle
+            MediaCustomActionKind.FAVORITE -> if (active) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+            MediaCustomActionKind.REPEAT -> Icons.Filled.Repeat
+            MediaCustomActionKind.OTHER -> null
+        }
+        val bmp = action.icon?.takeIf { !it.isRecycled }
+        when {
+            vector != null -> Icon(
+                imageVector = vector,
+                contentDescription = cd,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+            bmp != null -> Image(
+                painter = BitmapPainter(bmp.asImageBitmap()),
+                contentDescription = cd,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(iconSize),
+            )
+            else -> Icon(
+                imageVector = Icons.Filled.MusicNote,
+                contentDescription = cd,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaRatingHeartButton(
+    liked: Boolean,
+    contentDescription: String,
+    size: Dp,
+    iconSize: Dp,
+    onClick: () -> Unit,
+) {
+    val heartColor = if (liked) Color(0xFFFF4D6D) else Color.White.copy(alpha = 0.80f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.82f else if (liked) 1.08f else 1f,
+        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        label = "heartScale",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(if (liked) heartColor.copy(alpha = 0.20f) else Color.Transparent)
+            .then(
+                if (liked) Modifier.border(0.75.dp, heartColor.copy(alpha = 0.44f), CircleShape)
+                else Modifier
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = heartColor),
+                onClick = onClick,
+            ),
+    ) {
+        Icon(
+            imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = contentDescription,
+            tint = heartColor,
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -2218,69 +2513,10 @@ private fun TimerExpanded(
     onOpenApp: () -> Unit,
 ) {
     val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
-    var liveStopwatchMs by remember(item.id, item.liveBaseTimeMillis, item.remainingMs, item.isPaused, item.isCountDown) {
-        mutableLongStateOf(
-            if (!item.isCountDown && !item.isPaused && item.liveBaseTimeMillis > 0L) {
-                (System.currentTimeMillis() - item.liveBaseTimeMillis).coerceAtLeast(0L)
-            } else {
-                item.remainingMs.coerceAtLeast(0L)
-            }
-        )
-    }
-    var liveCountdownMs by remember(item.id, item.liveBaseTimeMillis, item.remainingMs, item.isPaused, item.isCountDown) {
-        mutableLongStateOf(
-            if (item.isCountDown && !item.isPaused && item.liveBaseTimeMillis > 0L) {
-                (item.liveBaseTimeMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-            } else {
-                item.remainingMs.coerceAtLeast(0L)
-            }
-        )
-    }
-
-    // 展開時碼錶以 ~30fps 即時更新至毫秒；倒數計時以 250ms 順暢倒數秒數（收合時零額外耗電）
-    LaunchedEffect(item.id, item.liveBaseTimeMillis, item.isPaused, item.isCountDown) {
-        if (item.isPaused) return@LaunchedEffect
-        if (!item.isCountDown) {
-            val anchorBase = if (item.liveBaseTimeMillis > 0L) {
-                item.liveBaseTimeMillis
-            } else {
-                System.currentTimeMillis() - item.remainingMs.coerceAtLeast(0L)
-            }
-            while (true) {
-                liveStopwatchMs = (System.currentTimeMillis() - anchorBase).coerceAtLeast(0L)
-                delay(33L)
-            }
-        } else if (item.liveBaseTimeMillis > 0L) {
-            while (true) {
-                val left = (item.liveBaseTimeMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-                liveCountdownMs = left
-                if (left <= 0L) break
-                delay(250L)
-            }
-        }
-    }
-
-    val effectiveMs = if (item.isCountDown) {
-        if (item.isPaused) item.remainingMs.coerceAtLeast(0L) else liveCountdownMs
-    } else {
-        if (item.isPaused) item.remainingMs.coerceAtLeast(0L) else liveStopwatchMs
-    }
     val progress = when {
-        item.totalMs > 0L -> (effectiveMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-        !item.isCountDown -> ((effectiveMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
+        item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
+        !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
         else -> 0.72f
-    }
-    val timeLabel = if (!item.isCountDown) {
-        Format.durationWithMillis(effectiveMs)
-    } else if (effectiveMs == 0L && item.displayFallback.isNotBlank() && item.liveBaseTimeMillis <= 0L) {
-        item.displayFallback
-    } else {
-        Format.durationWithHours(effectiveMs)
-    }
-    val timeFontSize = when {
-        !item.isCountDown && timeLabel.length >= 10 -> 19.sp
-        !item.isCountDown -> 20.5.sp
-        else -> 22.sp
     }
     val statusText = when {
         item.isPaused -> strings.timerStatusPaused
@@ -2295,7 +2531,17 @@ private fun TimerExpanded(
             .fillMaxWidth()
             .clickable { if (item.externalActivity != null) onOpenApp() },
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(52.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(timerTint.copy(alpha = 0.24f), Color.Transparent)
+                    ),
+                    CircleShape,
+                ),
+        ) {
             CircularProgressRing(
                 progress = progress,
                 color = timerTint,
@@ -2331,23 +2577,25 @@ private fun TimerExpanded(
                 style = islandTextStyle(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = Color.White.copy(alpha = 0.72f),
                     lineHeightMultiplier = 1.20f,
                 ),
             )
         }
-        Text(
-            text = timeLabel,
-            maxLines = 1,
-            softWrap = false,
-            style = islandTextStyle(
-                fontSize = timeFontSize,
-                fontWeight = FontWeight.Bold,
-                color = timerTint,
-                lineHeightMultiplier = 1.15f,
-                tabularNums = true,
-            ),
-        )
+        if (!item.isCountDown) {
+            StopwatchMillisText(item = item, color = timerTint)
+        } else {
+            LiveCountdownText(
+                item = item,
+                style = islandTextStyle(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = timerTint,
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
+            )
+        }
     }
 
     if (item.externalActivity == null) {
@@ -3067,6 +3315,94 @@ private fun IdleHubExpanded(
 // =========================================================================
 
 @Composable
+private fun StopwatchMillisText(
+    item: IslandItem.TimerItem,
+    color: Color,
+) {
+    // Key strictly on identity/pause/direction/base — NEVER on item.remainingMs — so 500ms polls never stutter
+    val anchorBase = item.liveBaseTimeMillis
+    val initialMs = remember(item.id, item.isPaused, item.isCountDown, anchorBase) {
+        if (!item.isPaused && anchorBase > 0L) {
+            (System.currentTimeMillis() - anchorBase).coerceAtLeast(0L)
+        } else {
+            item.remainingMs.coerceAtLeast(0L)
+        }
+    }
+    var elapsedMs by remember(item.id, item.isPaused, item.isCountDown, anchorBase) {
+        mutableLongStateOf(initialMs)
+    }
+    LaunchedEffect(item.id, item.isPaused, item.isCountDown, anchorBase) {
+        if (item.isPaused) return@LaunchedEffect
+        val startElapsedRealtime = SystemClock.elapsedRealtime() - initialMs
+        while (true) {
+            withFrameMillis {
+                elapsedMs = (SystemClock.elapsedRealtime() - startElapsedRealtime).coerceAtLeast(0L)
+            }
+        }
+    }
+    val displayMs = if (item.isPaused) item.remainingMs.coerceAtLeast(0L) else elapsedMs
+    val label = Format.durationWithMillis(displayMs)
+    val fontSize = if (label.length >= 10) 19.sp else 20.5.sp
+    Text(
+        text = label,
+        maxLines = 1,
+        softWrap = false,
+        style = islandTextStyle(
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            lineHeightMultiplier = 1.15f,
+            tabularNums = true,
+        ),
+    )
+}
+
+@Composable
+private fun LiveCountdownText(
+    item: IslandItem.TimerItem,
+    style: TextStyle,
+) {
+    val anchorBase = item.liveBaseTimeMillis
+    var liveMs by remember(item.id, item.isPaused, item.isCountDown, anchorBase) {
+        mutableLongStateOf(
+            when {
+                item.isPaused -> item.remainingMs.coerceAtLeast(0L)
+                anchorBase > 0L && item.isCountDown -> (anchorBase - System.currentTimeMillis()).coerceAtLeast(0L)
+                anchorBase > 0L && !item.isCountDown -> (System.currentTimeMillis() - anchorBase).coerceAtLeast(0L)
+                else -> item.remainingMs.coerceAtLeast(0L)
+            }
+        )
+    }
+    LaunchedEffect(item.id, item.isPaused, item.isCountDown, anchorBase) {
+        if (item.isPaused || anchorBase <= 0L) return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis()
+            val next = if (item.isCountDown) {
+                (anchorBase - now).coerceAtLeast(0L)
+            } else {
+                (now - anchorBase).coerceAtLeast(0L)
+            }
+            liveMs = next
+            if (item.isCountDown && next <= 0L) break
+            delay(200L)
+        }
+    }
+    val effectiveMs = if (item.isPaused || anchorBase <= 0L) item.remainingMs.coerceAtLeast(0L) else liveMs
+    val label = if (effectiveMs == 0L && item.displayFallback.isNotBlank() && item.isCountDown && anchorBase <= 0L) {
+        item.displayFallback
+    } else {
+        Format.durationWithHours(effectiveMs)
+    }
+    Text(
+        text = label,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        style = style,
+    )
+}
+
+@Composable
 private fun ArtworkAvatar(
     bitmap: Bitmap?,
     fallbackIcon: Bitmap?,
@@ -3075,6 +3411,7 @@ private fun ArtworkAvatar(
     rotating: Boolean,
     accentColor: Color,
     strings: AppStrings,
+    borderAlpha: Float = 0f,
 ) {
     val spinTransition = rememberInfiniteTransition(label = "artSpin")
     val spinAngle by spinTransition.animateFloat(
@@ -3088,6 +3425,11 @@ private fun ArtworkAvatar(
     )
     val shape = RoundedCornerShape(cornerRadius)
     val chosen = bitmap?.takeIf { !it.isRecycled } ?: fallbackIcon?.takeIf { !it.isRecycled }
+    val rimModifier = if (borderAlpha > 0.01f) {
+        Modifier.border(0.75.dp, Color.White.copy(alpha = borderAlpha), shape)
+    } else {
+        Modifier
+    }
 
     if (chosen != null) {
         Image(
@@ -3099,7 +3441,8 @@ private fun ArtworkAvatar(
                 .graphicsLayer {
                     if (rotating) rotationZ = spinAngle
                 }
-                .clip(shape),
+                .clip(shape)
+                .then(rimModifier),
         )
     } else {
         Box(
@@ -3107,13 +3450,21 @@ private fun ArtworkAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(accentColor.copy(alpha = 0.22f)),
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.34f),
+                            accentColor.copy(alpha = 0.16f),
+                        )
+                    )
+                )
+                .then(rimModifier),
         ) {
             Icon(
                 imageVector = Icons.Filled.MusicNote,
                 contentDescription = strings.cdMusic,
-                tint = accentColor,
-                modifier = Modifier.size(size * 0.58f),
+                tint = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier.size(size * 0.56f),
             )
         }
     }
@@ -3134,7 +3485,8 @@ private fun NotificationAvatar(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape),
+                .clip(CircleShape)
+                .border(0.65.dp, Color.White.copy(alpha = 0.18f), CircleShape),
         )
     } else {
         Box(
@@ -3142,7 +3494,12 @@ private fun NotificationAvatar(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(tint.copy(alpha = 0.22f)),
+                .background(
+                    Brush.radialGradient(
+                        listOf(tint.copy(alpha = 0.30f), tint.copy(alpha = 0.14f))
+                    )
+                )
+                .border(0.65.dp, tint.copy(alpha = 0.34f), CircleShape),
         ) {
             Icon(
                 imageVector = fallback,
@@ -3162,6 +3519,8 @@ private fun SpringCircleButton(
     iconSize: Dp,
     background: Color,
     tint: Color,
+    borderColor: Color = Color.White.copy(alpha = 0.16f),
+    hasGlassSheen: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -3181,6 +3540,18 @@ private fun SpringCircleButton(
             }
             .clip(CircleShape)
             .background(background)
+            .then(
+                if (hasGlassSheen) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .border(0.75.dp, borderColor, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = tint),
@@ -3199,6 +3570,7 @@ private fun ActionPillButton(
     tint: Color,
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+    borderColor: Color = Color.White.copy(alpha = 0.16f),
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -3218,6 +3590,12 @@ private fun ActionPillButton(
             }
             .clip(CircleShape)
             .background(background)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)
+                )
+            )
+            .border(0.75.dp, borderColor, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = tint),

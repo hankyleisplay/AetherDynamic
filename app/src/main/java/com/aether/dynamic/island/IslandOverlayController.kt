@@ -324,6 +324,12 @@ class IslandOverlayController(
                                 onNext = { mediaProvider()?.next() },
                                 onPrevious = { mediaProvider()?.previous() },
                                 onSeekTo = { pos -> mediaProvider()?.seekTo(pos) },
+                                onMediaCustomAction = { action -> mediaProvider()?.sendCustomAction(action) },
+                                onToggleFavorite = { mediaProvider()?.toggleFavorite() },
+                                onOpenAudioOutput = {
+                                    openAudioOutputSwitcher()
+                                    collapseCurrent(displayState)
+                                },
                                 onPauseResumeTimer = { IslandBus.pauseOrResumeTimer() },
                                 onAddMinuteTimer = { IslandBus.addOneMinuteToTimer() },
                                 onCancelTimer = {
@@ -478,7 +484,7 @@ class IslandOverlayController(
         val windowXPx: Int
 
         if (currentExpanded) {
-            val heightDp = if (currentQuickReplyOpen) extraTopDp + 364 else extraTopDp + 312
+            val heightDp = if (currentQuickReplyOpen) extraTopDp + 364 else extraTopDp + 332
             windowWidthPx = WindowManager.LayoutParams.MATCH_PARENT
             windowHeightPx = (heightDp * density).toInt()
             windowGravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -544,6 +550,21 @@ class IslandOverlayController(
             } else {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+        }
+    }
+
+    private fun openAudioOutputSwitcher() {
+        val candidates = listOf(
+            Intent(android.provider.Settings.Panel.ACTION_VOLUME),
+            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+        )
+        for (intent in candidates) {
+            val ok = runCatching {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (ok) return
         }
     }
 

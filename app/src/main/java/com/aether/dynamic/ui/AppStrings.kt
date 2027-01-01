@@ -291,6 +291,15 @@ data class AppStrings(
     val batteryLow: String,
     val btDeviceFallback: String,
 ) {
+    val audioOutputPhone: String get() = if (isEnglish) "This Phone" else "此手機"
+    val audioOutputCast: String get() = if (isEnglish) "Cast Device" else "外部裝置"
+    val audioOutputUsb: String get() = if (isEnglish) "USB Audio" else "USB 音訊"
+    val audioOutputWired: String get() = if (isEnglish) "Wired Audio" else "有線耳機"
+    val cdShuffle: String get() = if (isEnglish) "Shuffle" else "隨機播放"
+    val cdFavorite: String get() = if (isEnglish) "Favorite" else "加入最愛"
+    val cdRepeat: String get() = if (isEnglish) "Repeat" else "重複播放"
+    val cdAudioOutput: String get() = if (isEnglish) "Audio Output Device" else "切換音訊輸出裝置"
+
     fun timerRemainingText(formatted: String, paused: Boolean): String =
         if (isEnglish) {
             "$formatted left" + if (paused) timerPausedSuffix else ""
@@ -522,7 +531,7 @@ object Strings {
         manageAllowlistButton = "選擇允許喚醒的 App 白名單",
         liveActivitiesTitle = "即時動態（Live Activities）",
         liveMusicTitle = "音樂與媒體",
-        liveMusicDesc = "封面、歌名、6 柱彩色波形與可拖曳進度條",
+        liveMusicDesc = "One UI 9 彩色波形進度條、隨機/最愛按鈕與音訊輸出裝置",
         liveNotifTitle = "所有通知彈出",
         liveNotifDesc = "支援 MessagingStyle、大圖與快捷回覆",
         liveOngoingTitle = "持續性即時動態",
@@ -772,7 +781,7 @@ object Strings {
         manageAllowlistButton = "Manage allowlist (selected apps only)",
         liveActivitiesTitle = "Live Activities",
         liveMusicTitle = "Music & Media",
-        liveMusicDesc = "Artwork, track title, 6-bar waveform, and scrubbable seek bar",
+        liveMusicDesc = "One UI 9 animated waveform seek bar, shuffle/favorite controls & output device",
         liveNotifTitle = "All Notification Popups",
         liveNotifDesc = "Supports MessagingStyle, big images, and Quick Reply",
         liveOngoingTitle = "Ongoing Live Activities",

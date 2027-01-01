@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.7
+
+- One UI 9 風格音樂播放器大改版：新增彩色動態波形進度條（`OneUi9WaveformSeekBar`，播放時隨封面主色流動發光、暫停自動拉直、支援點擊/拖曳且不與切卡手勢衝突）、隨機播放 / 加入最愛 / 重複播放按鈕（支援 `PlaybackState.CustomAction` 與 `ACTION_SET_RATING`）及目前音訊輸出裝置膠囊（`AudioOutputResolver` + `AudioDeviceCallback`，如 `Galaxy Buds3 Pro` / `USB 音訊` / `此手機`，點擊開啟系統音量/輸出面板）。
+- 全面視覺升級（液態黑曜石玻璃）：新增 `IslandLiquidGlassOverlay` 方向性主色微光與頂緣鏡面反光、更鮮明的保色柔焦封面背景遮罩，以及具高光邊框的立體玻璃圓形/膠囊按鈕，並升級預覽沙盒互動示範。
+- 絲滑 60/120fps 碼錶毫秒：新增 `TimerClockStabilizer` 消除 OEM 每秒整秒更新抖動，並以獨立葉節點 `StopwatchMillisText` 搭配 `SystemClock.elapsedRealtime()` 與 `withFrameMillis` 鎖定 vsync 更新（不再因 `item.remainingMs` 重建狀態）。
+- 徹底修正三星系統時鐘倒數計時缺少秒數：跳過 `RemoteViews` 中隱藏的 `"00:00"` 佔位節點、新增 `pickBestChronometer` / `Notification.Builder.recoverBuilder` / clock extras 掃描、強化全形/空白冒號與牆上時間剔除、優先選取正值時間長度與 `channelId` 判斷；收合膠囊改用 `LiveCountdownText` 即時跳動秒數。
+- 補齊新功能繁體中文與英文雙語字串、單元測試（`AudioOutputResolverTest`、擴充 `TimerNotificationParserTest` 與 `AppStringsTest`）及雙語 Release Notes。
+
 ## v0.2.6
 
 - 修正動態島擋住 Samsung One UI 控制中心（Control Center / Quick Panel）與 Now Bar：新增 `CompactWindowMetrics` 緊湊懸浮視窗引擎，收合靜止時視窗寬度僅包覆膠囊本體（與右側雙活動氣泡）並精準對齊，完整放行螢幕頂部左右觸控。

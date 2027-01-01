@@ -37,5 +37,13 @@ class AppStringsTest {
         assertNotEquals(en.sceneStopwatch, zh.sceneStopwatch)
         assertTrue(en.tabHome.isNotBlank())
         assertTrue(zh.tabHome.isNotBlank())
+        assertNotEquals(en.audioOutputPhone, zh.audioOutputPhone)
+        assertNotEquals(en.audioOutputUsb, zh.audioOutputUsb)
+        assertNotEquals(en.audioOutputWired, zh.audioOutputWired)
+        assertNotEquals(en.audioOutputCast, zh.audioOutputCast)
+        assertNotEquals(en.cdShuffle, zh.cdShuffle)
+        assertNotEquals(en.cdFavorite, zh.cdFavorite)
+        assertNotEquals(en.cdRepeat, zh.cdRepeat)
+        assertNotEquals(en.cdAudioOutput, zh.cdAudioOutput)
     }
 }

@@ -3,7 +3,11 @@ package com.aether.dynamic.island
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.Rating
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -16,14 +20,18 @@ import com.aether.dynamic.util.BitmapUtils
 
 /**
  * 即時媒體監控：
- * 1. 註冊 OnActiveSessionsChangedListener 與 MediaController.Callback 即時回呼（切歌/播放/暫停零延遲）
- * 2. 保留 poll() 作為安全輪詢備援（驅動進度條更新與權限恢復）
- * 3. 快取專輯封面與從封面萃取的鮮明主色
+ * 1. 註冊 OnActiveSessionsChangedListener、MediaController.Callback 與 AudioDeviceCallback（零延遲更新切歌/裝置切換）
+ * 2. 解析 PlaybackState.CustomAction（隨機播放、最愛、重複播放等）與 Rating 喜歡狀態
+ * 3. 偵測目前音訊輸出裝置（藍牙耳機、USB、有線耳機、投影裝置、本機喇叭）
+ * 4. 保留 poll() 作為安全輪詢備援（驅動進度條更新與權限恢復）
  */
 class MediaWatcher(private val context: Context) {
 
     private val sessionManager: MediaSessionManager? =
         context.getSystemService(MediaSessionManager::class.java)
+
+    private val audioManager: AudioManager? =
+        context.getSystemService(AudioManager::class.java)
 
     private val listenerComponent =
         ComponentName(context, DynamicNotificationListener::class.java)
@@ -36,14 +44,28 @@ class MediaWatcher(private val context: Context) {
     @Volatile
     private var isListenerRegistered = false
 
+    @Volatile
+    private var isAudioCallbackRegistered = false
+
     private var cachedTrackKey: String = ""
     private var cachedArt: Bitmap? = null
     private var cachedAccent: Int = DEFAULT_ACCENT
+    private val customActionIconCache = HashMap<String, Bitmap?>()
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             updateActiveController(controllers)
         }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            pushFromController(activeController, forceUpdate = true)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            pushFromController(activeController, forceUpdate = true)
+        }
+    }
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -54,12 +76,22 @@ class MediaWatcher(private val context: Context) {
             pushFromController(activeController, forceUpdate = true)
         }
 
+        override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) {
+            pushFromController(activeController, forceUpdate = true)
+        }
+
         override fun onSessionDestroyed() {
             poll()
         }
     }
 
     fun start() {
+        if (!isAudioCallbackRegistered) {
+            runCatching {
+                audioManager?.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+                isAudioCallbackRegistered = true
+            }
+        }
         if (isListenerRegistered) return
         val manager = sessionManager ?: return
         try {
@@ -78,6 +110,12 @@ class MediaWatcher(private val context: Context) {
     }
 
     fun stop() {
+        if (isAudioCallbackRegistered) {
+            runCatching {
+                audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
+            }
+            isAudioCallbackRegistered = false
+        }
         if (isListenerRegistered) {
             runCatching {
                 sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
@@ -178,16 +216,57 @@ class MediaWatcher(private val context: Context) {
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
 
+        val customActions = state?.customActions.orEmpty().mapNotNull { ca ->
+            val actionId = ca.action.orEmpty()
+            if (actionId.isBlank()) return@mapNotNull null
+            val label = ca.name?.toString()?.trim().orEmpty()
+            MediaCustomActionItem(
+                action = actionId,
+                name = label,
+                icon = loadCustomActionIcon(pkg, ca.icon),
+                kind = AudioOutputResolver.classifyMediaActionKind(actionId, label),
+                isActive = AudioOutputResolver.inferActionActiveState(actionId, label),
+                rawAction = ca,
+            )
+        }
+
+        val supportsRating = ((state?.actions ?: 0L) and PlaybackState.ACTION_SET_RATING) != 0L
+        val rating = metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+            ?: metadata?.getRating(MediaMetadata.METADATA_KEY_RATING)
+        val isLiked = rating != null && rating.isRated && (
+            rating.hasHeart() ||
+                rating.isThumbUp() ||
+                (rating.ratingStyle in listOf(
+                    Rating.RATING_3_STARS,
+                    Rating.RATING_4_STARS,
+                    Rating.RATING_5_STARS,
+                ) && rating.starRating > 0f)
+            )
+
+        val isRemote = controller.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
+        val output = AudioOutputResolver.detect(context, isRemotePlayback = isRemote)
+
+        val actionsSignature = customActions.joinToString(";") {
+            "${it.action}|${it.name}|${it.kind}|${it.isActive}"
+        }
         val previous = IslandBus.media.value
+        val previousActionsSig = previous?.customActions?.joinToString(";") {
+            "${it.action}|${it.name}|${it.kind}|${it.isActive}"
+        }.orEmpty()
         val trackKey = "$pkg|$title|$artist"
 
-        // 收合時進度看不到：非強制更新且僅進度變動時略過，減少不必要重組
+        // 收合時進度看不到：非強制更新且僅進度變動時略過，但若裝置/喜歡/動作變更仍立即更新
         if (!forceUpdate && previous != null && !IslandBus.expanded.value &&
             previous.packageName == pkg &&
             previous.title == title &&
             previous.artist == artist &&
             previous.isPlaying == isPlaying &&
-            previous.durationMs == durationMs
+            previous.durationMs == durationMs &&
+            previous.isLiked == isLiked &&
+            previous.supportsRating == supportsRating &&
+            previous.outputDeviceName == output.name &&
+            previous.outputDeviceType == output.type &&
+            previousActionsSig == actionsSignature
         ) {
             return
         }
@@ -223,8 +302,31 @@ class MediaWatcher(private val context: Context) {
                 positionMs = position,
                 durationMs = durationMs,
                 accentColor = accent,
+                customActions = customActions,
+                supportsRating = supportsRating,
+                isLiked = isLiked,
+                outputDeviceName = output.name,
+                outputDeviceType = output.type,
             )
         )
+    }
+
+    private fun loadCustomActionIcon(pkg: String, resId: Int): Bitmap? {
+        if (pkg.isBlank() || resId == 0) return null
+        val key = "$pkg:$resId"
+        if (customActionIconCache.containsKey(key)) {
+            return customActionIconCache[key]?.takeIf { !it.isRecycled }
+        }
+        val bmp = runCatching {
+            val pkgCtx = context.createPackageContext(pkg, Context.CONTEXT_IGNORE_SECURITY)
+            val drawable = pkgCtx.resources.getDrawable(resId, null) ?: return@runCatching null
+            BitmapUtils.drawableToBitmap(drawable, 64)
+        }.getOrNull()
+        if (customActionIconCache.size >= 48) {
+            customActionIconCache.clear()
+        }
+        customActionIconCache[key] = bmp
+        return bmp
     }
 
     fun playPause() {
@@ -249,6 +351,45 @@ class MediaWatcher(private val context: Context) {
         val controller = activeController ?: return
         runCatching { controller.transportControls.seekTo(positionMs.coerceAtLeast(0L)) }
         mainHandler.postDelayed({ pushFromController(activeController, forceUpdate = true) }, 80)
+    }
+
+    fun sendCustomAction(item: MediaCustomActionItem) {
+        val controller = activeController ?: return
+        runCatching {
+            val raw = item.rawAction
+            if (raw != null) {
+                controller.transportControls.sendCustomAction(raw, raw.extras)
+            } else {
+                controller.transportControls.sendCustomAction(item.action, null)
+            }
+        }
+        mainHandler.postDelayed({ pushFromController(activeController, forceUpdate = true) }, 140)
+    }
+
+    fun toggleFavorite() {
+        val controller = activeController ?: return
+        val metadata = controller.metadata
+        val existing = metadata?.getRating(MediaMetadata.METADATA_KEY_USER_RATING)
+            ?: metadata?.getRating(MediaMetadata.METADATA_KEY_RATING)
+        val currentlyLiked = existing != null && existing.isRated && (
+            existing.hasHeart() ||
+                existing.isThumbUp() ||
+                (existing.ratingStyle in listOf(
+                    Rating.RATING_3_STARS,
+                    Rating.RATING_4_STARS,
+                    Rating.RATING_5_STARS,
+                ) && existing.starRating > 0f)
+            )
+        val targetLiked = !currentlyLiked
+        val newRating: Rating = when (controller.ratingType) {
+            Rating.RATING_THUMB_UP_DOWN -> Rating.newThumbRating(targetLiked)
+            Rating.RATING_3_STARS -> Rating.newStarRating(Rating.RATING_3_STARS, if (targetLiked) 3f else 0f)
+            Rating.RATING_4_STARS -> Rating.newStarRating(Rating.RATING_4_STARS, if (targetLiked) 4f else 0f)
+            Rating.RATING_5_STARS -> Rating.newStarRating(Rating.RATING_5_STARS, if (targetLiked) 5f else 0f)
+            else -> Rating.newHeartRating(targetLiked)
+        }
+        runCatching { controller.transportControls.setRating(newRating) }
+        mainHandler.postDelayed({ pushFromController(activeController, forceUpdate = true) }, 140)
     }
 
     fun openMediaApp() {
