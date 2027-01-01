@@ -1,7 +1,7 @@
 # HANDOFF — AetherDynamic Liquid Glass 2.0 & Stability Update
 
 - **Branch**: `feat/liquid-glass-2-and-rotation-fix` (branched from `main` at `f9f2670`, `v0.3.1` / `versionCode = 16`)
-- **Status**: Ready for Pull Request review & physical Samsung Galaxy Tab A9+ verification. **Not merged to `main` pending user confirmation.**
+- **Status**: **PR #4 merged into `main` (`022e5d4`)** and releasing **`v0.4.0` (`versionCode = 17`)**. All `main` CI jobs (Unit Tests, Signed Release APK, Android 15 Emulator Smoke Test) passed (`53134838176`).
 - **Constraints honored**: Zero new Gradle dependencies, zero WebView, zero signing/Secrets/manifest/LICENSE edits, zero unauthorized cross-app screen capture, brand-neutral UI/docs/comments.
 
 ## 1. P0 — Critical Rotation Bug Root-Cause & Fix Report
