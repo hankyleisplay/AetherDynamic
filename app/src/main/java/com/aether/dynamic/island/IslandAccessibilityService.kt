@@ -144,7 +144,7 @@ class IslandAccessibilityService :
         refreshDeviceMetrics()
         overlayController?.onDisplayOrConfigChanged(reason)
         mainHandler.removeCallbacks(postRotationSettleRunnable)
-        // One-shot settle check for delayed cutout/insets updates after rotation on One UI tablets
+        // One-shot settle check for delayed cutout/insets updates after rotation on Android tablets
         mainHandler.postDelayed(postRotationSettleRunnable, ROTATION_SETTLE_DELAY_MS)
     }
 
