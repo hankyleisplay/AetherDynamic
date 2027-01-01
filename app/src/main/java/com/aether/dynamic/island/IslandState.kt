@@ -11,27 +11,27 @@ import kotlinx.coroutines.flow.update
 
 /** 膠囊視覺主題風格 */
 enum class IslandThemeStyle(val label: String, val description: String) {
-    APPLE_OLED("Apple 純黑 OLED", "純黑液態膠囊與極細鏡面光邊"),
+    OBSIDIAN_OLED("極致純黑 OLED", "純黑液態膠囊與極細鏡面光邊"),
     DYNAMIC_GLOW("動態彩光", "依封面與 App 主色呼吸發光"),
     AETHER_GLASS("Aether 玻璃", "深藍青半透明玻璃與冷光邊框"),
 }
 
 /** 展開 / 收合動畫物理曲線 */
 enum class AnimationStyle(val label: String) {
-    IOS_SPRING("iOS 彈簧"),
+    FLUID_SPRING("流體彈簧"),
     ELASTIC_JELLY("流體果凍"),
     SNAPPY("俐落"),
 }
 
 /** 待機顯示模式 */
 enum class PersistenceMode(val label: String) {
-    ALWAYS_SHOW_PILL("常駐 Apple 膠囊"),
+    ALWAYS_SHOW_PILL("常駐動態膠囊"),
     AUTO_HIDE_IDLE("僅有活動時顯示"),
 }
 
 /** 常駐待機膠囊樣式 */
 enum class IdleStyle(val label: String) {
-    MINIMAL_PILL("iOS 原生指示燈"),
+    MINIMAL_PILL("極簡指示燈"),
     CLOCK_BATTERY("時間與電量"),
     SHORTCUTS_DOT("純黑極簡"),
 }
@@ -105,8 +105,8 @@ data class IslandSettings(
     val hapticFeedback: Boolean = true,
 
     // 外觀、特效與尺寸
-    val themeStyle: IslandThemeStyle = IslandThemeStyle.APPLE_OLED,
-    val animationStyle: AnimationStyle = AnimationStyle.IOS_SPRING,
+    val themeStyle: IslandThemeStyle = IslandThemeStyle.OBSIDIAN_OLED,
+    val animationStyle: AnimationStyle = AnimationStyle.FLUID_SPRING,
     /** 膠囊大小倍率 0.85..1.25 */
     val scale: Float = 1.0f,
     /** 收合膠囊基準高度 dp */
@@ -130,8 +130,10 @@ object Prefs {
 
     fun load(context: Context): IslandSettings {
         val p = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        val themeName = p.getString("themeStyle", IslandThemeStyle.APPLE_OLED.name)
-        val animName = p.getString("animationStyle", AnimationStyle.IOS_SPRING.name)
+        val rawTheme = p.getString("themeStyle", IslandThemeStyle.OBSIDIAN_OLED.name)
+        val rawAnim = p.getString("animationStyle", AnimationStyle.FLUID_SPRING.name)
+        val migratedTheme = if (rawTheme == "APPLE_OLED") IslandThemeStyle.OBSIDIAN_OLED.name else rawTheme
+        val migratedAnim = if (rawAnim == "IOS_SPRING") AnimationStyle.FLUID_SPRING.name else rawAnim
         val persistName = p.getString("persistenceMode", PersistenceMode.ALWAYS_SHOW_PILL.name)
         val idleName = p.getString("idleStyle", IdleStyle.MINIMAL_PILL.name)
         val langName = p.getString("appLanguage", AppLanguage.SYSTEM.name)
@@ -171,8 +173,8 @@ object Prefs {
             redactOnLockscreen = p.getBoolean("redactOnLockscreen", false),
             hideInLandscape = p.getBoolean("hideInLandscape", true),
             hapticFeedback = p.getBoolean("hapticFeedback", true),
-            themeStyle = enumValueOrDefault(themeName, IslandThemeStyle.APPLE_OLED),
-            animationStyle = enumValueOrDefault(animName, AnimationStyle.IOS_SPRING),
+            themeStyle = enumValueOrDefault(migratedTheme, IslandThemeStyle.OBSIDIAN_OLED),
+            animationStyle = enumValueOrDefault(migratedAnim, AnimationStyle.FLUID_SPRING),
             scale = p.getFloat("scale", 1.0f).coerceIn(0.8f, 1.3f),
             pillHeightDp = p.getInt("pillHeightDp", 36).coerceIn(28, 48),
             topOffsetDp = p.getInt("topOffsetDp", 10).coerceIn(0, 96),

@@ -6,16 +6,16 @@
 
 ## English
 
-Aether Dynamic is an Android 10+ Dynamic Island overlay capsule featuring Apple OLED / Dynamic Glow / Aether Glass themes, all-app wake, Live Activities, Direct Quick Reply, and model-aware cutout alignment. Built with Kotlin, Jetpack Compose, and Material 3. The app supports both **English** and **Traditional Chinese** (following the system locale by default, with an in-app language switcher).
+Aether Dynamic is an Android 10+ Dynamic Island overlay capsule featuring Obsidian OLED / Dynamic Glow / Aether Glass themes, all-app wake, Live Activities, Direct Quick Reply, and model-aware cutout alignment. Built with Kotlin, Jetpack Compose, and Material 3. The app supports both **English** and **Traditional Chinese** (following the system locale by default, with an in-app language switcher).
 
 ### Features
 
-- **Unobstructed Status Bar & Control Center**: While collapsed, the overlay window shrinks tightly around the capsule (`CompactWindowMetrics`) so top-left **Now Bar / notification shade** and top-right **Control Center / Quick Panel** gestures pass straight through to the OS.
-- **Music & Media**: Reads active `MediaSession` playback with album art, track title, 6-bar multicolor waveform, blurred album art background, scrubbable seek bar, and play/pause/previous/next controls.
+- **Unobstructed Status Bar & Control Center**: Uses a zero-resize two-window overlay architecture with a compact touch proxy (`CompactWindowMetrics`) so top-left **Now Bar / notification shade** and top-right **Control Center / Quick Panel** gestures pass straight through to the OS without leftward jitter or post-collapse clipping.
+- **Music & Media**: Reads active `MediaSession` playback with album art, track title, animated multicolor waveform seek bar, blurred album art background, shuffle/favorite/repeat custom actions, rating heart toggle, active audio output device pill, and play/pause/previous/next controls.
 - **All-App Wake & Quick Reply**: Works with all installed apps by default (with searchable blocklist/allowlist). Supports `MessagingStyle`, `BigText`, `Inbox`, `BigPicture`, real notification action buttons, and inline `RemoteInput` Direct Quick Reply.
-- **Timers & Millisecond Stopwatch**: Supports built-in countdown timers (`+1m`, pause/resume, cancel) and system clock apps (Samsung Clock, Google Clock, etc.), displaying live countdown seconds and an expanded stopwatch ticking down to milliseconds (`mm:ss.SSS` / `h:mm:ss.SSS`).
+- **Timers & Millisecond Stopwatch**: Supports built-in countdown timers (`+1m`, pause/resume, cancel) and system clock apps (Samsung Clock, Google Clock, etc.), displaying live countdown seconds and an expanded vsync-smooth stopwatch ticking to milliseconds (`mm:ss.SSS` / `h:mm:ss.SSS`).
 - **Live Activities & System Events**: Incoming/ongoing calls with live timer, turn-by-turn navigation, recording indicator, download progress rings, charging/fast/wireless/low/full alerts, Bluetooth headset popups with battery rings, and silent/vibrate/ring mode indicators.
-- **Always-On Pill & Cutout Alignment**: Persistent iOS-style indicator dot & camera lens idle pill, quick launch shortcuts (up to 5 favorites), hardware-checked flashlight toggle, status bar gap fill, and `DeviceCutoutDetector` combining phone/foldable/tablet profiles with Android 12+ `DisplayCutout.cutoutPath`.
+- **Always-On Pill & Cutout Alignment**: Persistent minimal indicator dot & camera lens idle pill, quick launch shortcuts (up to 5 favorites), hardware-checked flashlight toggle, status bar gap fill, and `DeviceCutoutDetector` combining phone/foldable/tablet profiles with Android 12+ `DisplayCutout.cutoutPath`.
 - **Dual Popups & Gestures**: Split satellite bubble for concurrent activities, swipe to cycle or dismiss (optional sync clear), tap notification to open source app directly (long-press to preview), tap outside to collapse, haptic feedback, lock screen privacy redaction, and auto-hide in landscape.
 - **Bilingual UI**: Automatic English / Traditional Chinese switching based on device locale, plus manual override under **System → Language / 語言**.
 - **Verified Self-Updates**: Checks GitHub Releases, verifies SHA-256 checksum, package name, version code, and signing certificate fingerprint before handing off to the Android system installer (never silent).
@@ -79,16 +79,16 @@ Release APKs are signed exclusively with the maintainer's keystore stored in **G
 
 ## 繁體中文
 
-Android 動態島懸浮膠囊：提供 Apple 純黑 OLED / 動態彩光 / Aether 玻璃三大主題、全 App 喚醒、即時動態（Live Activities）、快速回覆與機型挖孔精準對齊。使用 Kotlin、Jetpack Compose 與 Material 3 開發，支援 **繁體中文** 與 **英文** 雙語介面（預設跟隨系統，亦可於 App 內手動切換）。
+Android 動態島懸浮膠囊：提供極致純黑 OLED / 動態彩光 / Aether 玻璃三大主題、全 App 喚醒、即時動態（Live Activities）、快速回覆與機型挖孔精準對齊。使用 Kotlin、Jetpack Compose 與 Material 3 開發，支援 **繁體中文** 與 **英文** 雙語介面（預設跟隨系統，亦可於 App 內手動切換）。
 
 ### 功能
 
-- **不遮擋狀態列與控制中心**：收合靜止時懸浮視窗透過 `CompactWindowMetrics` 緊貼膠囊本體，完整放行左上角 **Now Bar / 通知列下拉** 與右上角 **控制中心（Quick Panel）** 觸控手勢。
-- **音樂與媒體**：透過 `MediaSession` 讀取播放中媒體，顯示封面、歌名、6 柱彩色波形、展開模糊封面底圖、可拖曳進度條與播放 / 暫停 / 上一首 / 下一首控制。
+- **不遮擋狀態列與控制中心**：採用零尺寸切換雙視窗架構搭配緊湊觸控代理（`CompactWindowMetrics`），避免展開／收合向左抖動與回彈裁切，完整放行左上角 **Now Bar / 通知列下拉** 與右上角 **控制中心（Quick Panel）** 觸控手勢。
+- **音樂與媒體**：透過 `MediaSession` 讀取播放中媒體，顯示封面、歌名、彩色動態波形進度條、展開保色模糊封面底圖、隨機／最愛／重複自訂動作按鈕、愛心喜歡切換、目前音訊輸出裝置膠囊與播放 / 暫停 / 上一首 / 下一首控制。
 - **全 App 喚醒與快速回覆**：預設支援所有已安裝 App（附搜尋式黑名單 / 白名單），支援 `MessagingStyle`、`BigText`、`Inbox`、`BigPicture`、真實通知動作按鈕與內嵌 Direct Quick Reply。
-- **倒數計時與毫秒碼錶**：支援內建倒數（`+1 分`、暫停 / 繼續、取消）與系統時鐘 App（三星時鐘、Google 時鐘等），倒數計時穩定顯示秒數，碼錶展開後精確跳動至毫秒（`mm:ss.SSS` / `h:mm:ss.SSS`）。
+- **倒數計時與毫秒碼錶**：支援內建倒數（`+1 分`、暫停 / 繼續、取消）與系統時鐘 App（三星時鐘、Google 時鐘等），倒數計時穩定顯示秒數，碼錶展開後以原生螢幕更新率流暢跳動至毫秒（`mm:ss.SSS` / `h:mm:ss.SSS`）。
 - **即時動態與系統事件**：來電通話秒數與接聽 / 掛斷按鈕、地圖導航、錄音 / 錄影指示、下載進度環、充電 / 快充 / 無線充 / 低電量 / 充飽提醒、藍牙耳機彈窗與電量環、靜音 / 震動 / 響鈴模式提示。
-- **常駐 Apple 膠囊與挖孔對齊**：1:1 iOS 指示燈與前鏡頭質感待機膠囊、最多 5 個最愛 App 快捷啟動、硬體偵測手電筒開關、填滿通知列頂部空缺，以及結合機型資料庫與 Android 12+ `DisplayCutout.cutoutPath` 的 `DeviceCutoutDetector`。
+- **常駐動態膠囊與挖孔對齊**：極簡指示燈與前鏡頭質感待機膠囊、最多 5 個最愛 App 快捷啟動、硬體偵測手電筒開關、填滿通知列頂部空缺，以及結合機型資料庫與 Android 12+ `DisplayCutout.cutoutPath` 的 `DeviceCutoutDetector`。
 - **雙活動分裂與手勢**：多活動右側衛星圓球、左右滑動切換或清除（可選同步清除系統通知列）、點擊通知直接開啟來源 App（長按預覽）、點擊外部自動收合、觸覺回饋、鎖屏隱私隱藏與橫向全螢幕自動隱藏。
 - **中英文雙語介面**：預設跟隨系統語言，亦可於 **互動與系統 → 語言 / Language** 隨時切換繁體中文或 English。
 - **安全自動更新**：檢查 GitHub Releases，下載後驗證 SHA-256、套件名稱、版本碼與簽章指紋，交由系統安裝器確認安裝，絕不靜默安裝。

@@ -31,9 +31,8 @@ data class CompactWindowSpec(
 }
 
 /**
- * Pure Kotlin layout calculator keeping Samsung One UI Control Center (top-right)
- * and Now Bar / Notification Shade (top-left) completely outside the overlay window
- * while the capsule is collapsed.
+ * Pure Kotlin layout calculator keeping the system Control Center / Quick Panel (top-right)
+ * and Notification Shade (top-left) completely outside the collapsed overlay touch zone.
  */
 object CompactWindowMetrics {
 

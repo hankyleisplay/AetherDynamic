@@ -18,7 +18,7 @@ data class AudioOutputInfo(
     val type: AudioOutputType,
 )
 
-/** Flanking slots around Prev / Play-Pause / Next matching One UI 9 media deck layout. */
+/** Flanking slots around Prev / Play-Pause / Next in the expanded media deck layout. */
 data class FlankingMediaActions(
     val left: MediaCustomActionItem?,
     val right: MediaCustomActionItem?,
@@ -28,7 +28,7 @@ data class FlankingMediaActions(
 
 /**
  * Resolves the active audio output device and classifies MediaSession custom actions
- * (Shuffle, Favorite/Like, Repeat) for the One UI 9-style expanded music player.
+ * (Shuffle, Favorite/Like, Repeat) for the expanded music player.
  */
 object AudioOutputResolver {
 

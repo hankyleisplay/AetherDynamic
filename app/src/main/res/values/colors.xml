@@ -3,6 +3,6 @@
     <color name="aether_navy_bg">#06070B</color>
     <color name="aether_navy_surface">#0E1017</color>
     <color name="aether_cyan_accent">#22D3EE</color>
-    <color name="apple_oled_black">#000000</color>
-    <color name="apple_blue_accent">#0A84FF</color>
+    <color name="oled_black">#000000</color>
+    <color name="aether_blue_accent">#0A84FF</color>
 </resources>

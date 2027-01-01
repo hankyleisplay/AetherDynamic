@@ -1,7 +1,9 @@
 package com.aether.dynamic
 
+import com.aether.dynamic.island.AnimationStyle
 import com.aether.dynamic.island.CompactWidthTier
 import com.aether.dynamic.island.CompactWindowMetrics
+import com.aether.dynamic.island.islandMorphSpringSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -125,5 +127,16 @@ class CompactWindowMetricsTest {
         val rightStart = screenWidthDp - rightSpec.windowOffsetXDp - rightSpec.windowWidthDp
         assertTrue("Right-aligned window encroaches left edge: $rightStart", rightStart >= 110)
         assertEquals(6, rightSpec.sidePadDp)
+    }
+
+    @Test
+    fun collapseMorphSpringPreventsUndershootClipping() {
+        AnimationStyle.entries.forEach { style ->
+            val collapse = islandMorphSpringSpec<Float>(style, expanding = false)
+            assertTrue(
+                "Collapse dampingRatio for $style must be >= 0.80f to avoid clipping undershoot, got ${collapse.dampingRatio}",
+                collapse.dampingRatio >= 0.80f,
+            )
+        }
     }
 }

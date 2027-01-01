@@ -58,35 +58,35 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 依使用者選擇的物理曲線回傳 Apple 級彈簧動畫規格 */
+/** 依使用者選擇的物理曲線回傳流體彈簧動畫規格 */
 fun <T> islandSpringSpec(style: AnimationStyle): SpringSpec<T> = when (style) {
-    AnimationStyle.IOS_SPRING -> spring(
-        dampingRatio = 0.66f,
-        stiffness = 250f,
+    AnimationStyle.FLUID_SPRING -> spring(
+        dampingRatio = 0.72f,
+        stiffness = 300f,
     )
     AnimationStyle.ELASTIC_JELLY -> spring(
-        dampingRatio = 0.56f,
+        dampingRatio = 0.62f,
         stiffness = 285f,
     )
     AnimationStyle.SNAPPY -> spring(
-        dampingRatio = 0.90f,
+        dampingRatio = 0.92f,
         stiffness = 560f,
     )
 }
 
-/** 展開 / 收合非對稱彈簧：展開俐落帶Q彈，收回更柔和且具有明顯 Apple 回彈感 */
+/** 展開 / 收合非對稱彈簧：收合採高阻尼平滑收攏，避免 animateContentSize 過衝裁切膠囊內容 */
 fun <T> islandMorphSpringSpec(style: AnimationStyle, expanding: Boolean): SpringSpec<T> =
     if (expanding) {
         when (style) {
-            AnimationStyle.IOS_SPRING -> spring(dampingRatio = 0.66f, stiffness = 240f)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.52f, stiffness = 195f)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.80f, stiffness = 420f)
+            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.78f, stiffness = 360f)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.70f, stiffness = 300f)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.90f, stiffness = 540f)
         }
     } else {
         when (style) {
-            AnimationStyle.IOS_SPRING -> spring(dampingRatio = 0.58f, stiffness = 185f)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.48f, stiffness = 155f)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.72f, stiffness = 340f)
+            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.90f, stiffness = 380f)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.84f, stiffness = 300f)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.96f, stiffness = 560f)
         }
     }
 
@@ -107,7 +107,7 @@ fun resolveIslandPalette(
     edgeGlowEnabled: Boolean,
     glowPulse: Float,
 ): IslandVisualPalette = when (themeStyle) {
-    IslandThemeStyle.APPLE_OLED -> {
+    IslandThemeStyle.OBSIDIAN_OLED -> {
         val fill = if (expanded) {
             Brush.verticalGradient(
                 listOf(Color(0xF50B0D14), Color(0xF8040508), Color(0xFC000000))
@@ -183,7 +183,7 @@ fun resolveIslandPalette(
 }
 
 /**
- * 在主膠囊與右側衛星圓球之間繪製 Apple 液態金屬凹橋（Metaball Bridge）。
+ * 在主膠囊與右側衛星圓球之間繪製液態金屬凹橋（Metaball Bridge）。
  * 當 splitFraction 從 0f（黏合）過渡到 1f（完全分離）時，橋梁會先拉長再細化斷開。
  */
 @Composable
@@ -239,11 +239,11 @@ fun MetaballBridgeCanvas(
 }
 
 /**
- * Apple Intelligence 風格流光環邊框：
+ * 動態流光環邊框：
  * 使用柔和 5 色旋轉 sweepGradient 搭配極淡外暈與俐落細光線，維持純黑 OLED 高級感。
  */
 @Composable
-fun AppleAmbientAuraBorder(
+fun IslandAmbientAuraBorder(
     color: Color,
     cornerRadius: Dp,
     enabled: Boolean,
@@ -252,7 +252,7 @@ fun AppleAmbientAuraBorder(
     modifier: Modifier = Modifier,
 ) {
     if (!enabled) return
-    val transition = rememberInfiniteTransition(label = "appleAura")
+    val transition = rememberInfiniteTransition(label = "islandAura")
     val angle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -344,10 +344,10 @@ fun AppleAmbientAuraBorder(
 }
 
 /**
- * 擬真 iPhone Dynamic Island TrueDepth 前鏡頭玻璃質感。
+ * 擬真前鏡頭玻璃質感裝飾元件。
  */
 @Composable
-fun IosCameraLens(
+fun PillCameraLens(
     size: Dp = 11.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -376,18 +376,18 @@ fun IosCameraLens(
 }
 
 /**
- * 與 iOS Dynamic Island 一致的原生狀態指示燈：
- * 精準 5.5dp 實心圓點、緊緻柔和 2dp 微暈、輕微呼吸透明度（無雷達擴散圈）。
+ * 極簡狀態指示燈：
+ * 精準 5.5dp 實心圓點、緊緻柔和 2dp 微暈、輕微呼吸透明度。
  */
 @Composable
-fun IosIndicatorDot(
+fun PillIndicatorDot(
     color: Color,
     size: Dp = 5.5.dp,
     visible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
-    val transition = rememberInfiniteTransition(label = "iosDotBreath")
+    val transition = rememberInfiniteTransition(label = "pillDotBreath")
     val alpha by transition.animateFloat(
         initialValue = 0.84f,
         targetValue = 1.0f,
@@ -395,7 +395,7 @@ fun IosIndicatorDot(
             animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "iosDotAlpha",
+        label = "pillDotAlpha",
     )
     Canvas(modifier = modifier.size(size + 4.dp)) {
         if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
@@ -420,11 +420,11 @@ fun IosIndicatorDot(
 }
 
 /**
- * Apple 6 柱和諧音訊波形：
+ * 6 柱和諧音訊波形：
  * 多頻率相位差自然起伏；彩色模式會隨封面主色做色相位移漸層；暫停時平滑收為圓點。
  */
 @Composable
-fun AppleWaveform(
+fun IslandWaveform(
     playing: Boolean,
     accentColor: Color,
     multicolor: Boolean,
@@ -432,7 +432,7 @@ fun AppleWaveform(
     barHeightDp: Float = 16f,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "appleWaveform")
+    val transition = rememberInfiniteTransition(label = "islandWaveform")
     val playAmount by animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
@@ -496,7 +496,7 @@ fun AppleWaveform(
 }
 
 /**
- * Apple 圓形進度環（用於充電、下載進度、計時器倒數、藍牙耳機電量）。
+ * 圓形進度環（用於充電、下載進度、計時器倒數、藍牙耳機電量）。
  */
 @Composable
 fun CircularProgressRing(
@@ -622,10 +622,10 @@ fun PulsingLiveDot(
 }
 
 /**
- * Apple 柔焦切換容器：展開/收合或切換活動時，內容伴隨縮放、淡入與 API 31+ 微模糊清晰化。
+ * 柔焦切換容器：展開時伴隨微幅縮放、淡入與 API 31+ 柔焦清晰化；收合時採俐落 bezier 淡入且零模糊殘影。
  */
 @Composable
-fun AppleContentTransition(
+fun IslandContentTransition(
     contentKey: Any,
     animationStyle: AnimationStyle,
     modifier: Modifier = Modifier,
@@ -635,19 +635,26 @@ fun AppleContentTransition(
     val progress = remember { Animatable(1f) }
     LaunchedEffect(contentKey) {
         progress.snapTo(0f)
-        progress.animateTo(1f, animationSpec = islandMorphSpringSpec(animationStyle, expanding = expanding))
+        if (expanding) {
+            progress.animateTo(1f, animationSpec = islandMorphSpringSpec(animationStyle, expanding = true))
+        } else {
+            progress.animateTo(1f, animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
+        }
     }
-    val p = progress.value.coerceIn(0f, 1.05f)
-    val blurDp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        ((1f - p.coerceIn(0f, 1f)) * 5.5f).dp
+    val p = progress.value.coerceIn(0f, 1.0f)
+    val blurDp = if (expanding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ((1f - p) * 4.0f).dp
     } else {
         0.dp
     }
+    val startAlpha = if (expanding) 0.25f else 0.40f
+    val startScale = if (expanding) 0.93f else 0.95f
     Box(
+        contentAlignment = if (expanding) Alignment.TopCenter else Alignment.Center,
         modifier = modifier
             .graphicsLayer {
-                alpha = (0.28f + 0.72f * p.coerceIn(0f, 1f))
-                val s = 0.92f + 0.08f * p
+                alpha = startAlpha + (1f - startAlpha) * p
+                val s = startScale + (1f - startScale) * p
                 scaleX = s
                 scaleY = s
                 transformOrigin = TransformOrigin(0.5f, 0.2f)
@@ -661,7 +668,7 @@ fun AppleContentTransition(
 /**
  * Liquid-obsidian glass overlay rendered inside the Dynamic Island capsule:
  * adds soft activity-tinted radial ambient bloom and a crisp top-edge specular catchlight
- * so both compact pills and expanded cards have flagship glass depth like Apple / One UI 9 Now Bar.
+ * so both compact pills and expanded cards have crisp optical depth.
  */
 @Composable
 fun IslandLiquidGlassOverlay(
@@ -760,13 +767,13 @@ fun IslandLiquidGlassOverlay(
 }
 
 /**
- * One UI 9-style colorful animated waveform seek bar:
+ * Colorful animated waveform seek bar:
  * - Played segment flows smoothly as a multi-stop album-colored wave with soft neon bloom
  * - Flattens gracefully into a crisp glowing bar when paused (zero idle CPU burn)
  * - Consumes tap and horizontal drag gestures so parent card swipe does not conflict
  */
 @Composable
-fun OneUi9WaveformSeekBar(
+fun LiquidWaveformSeekBar(
     progress: Float,
     isPlaying: Boolean,
     accentColor: Color,

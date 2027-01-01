@@ -110,6 +110,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -138,11 +140,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val AppleGreen = Color(0xFF30D158)
-private val AppleOrange = Color(0xFFFF9F0A)
-private val AppleRed = Color(0xFFFF453A)
-private val AppleBlue = Color(0xFF0A84FF)
-private val AppleCyan = Color(0xFF22D3EE)
+private val AetherGreen = Color(0xFF30D158)
+private val AetherOrange = Color(0xFFFF9F0A)
+private val AetherRed = Color(0xFFFF453A)
+private val AetherBlue = Color(0xFF0A84FF)
+private val AetherCyan = Color(0xFF22D3EE)
 
 private const val TABULAR_NUMS = "tnum"
 
@@ -175,12 +177,12 @@ private fun islandTextStyle(
 )
 
 /**
- * Apple 級動態島膠囊主體：懸浮窗、無障礙覆蓋層與設定頁即時預覽沙盒共用同一份 UI。
+ * 液態動態島膠囊主體：懸浮窗、無障礙覆蓋層與設定頁即時預覽沙盒共用同一份 UI。
  * 支援：
- * - 純黑 OLED / 動態彩光 / Aether 玻璃三大主題
+ * - 極致純黑 OLED / 動態彩光 / Aether 玻璃三大主題
  * - 液態凹橋雙活動分裂（Primary Pill + Detached Satellite Circle）
  * - 點擊 / 長按 / 左右滑動切換活動 / 滑動清除 / 上滑收合
- * - Direct Quick Reply 內嵌快速回覆、可拖曳音樂進度條、真實通知 Action 按鈕
+ * - Direct Quick Reply 內嵌快速回覆、彩色動態波形進度條、真實通知 Action 按鈕
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -218,6 +220,7 @@ fun IslandCapsule(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     horizontalOffsetPx: Float = 0f,
+    externalDragX: Float = 0f,
     compactWindowMode: Boolean = false,
     statusBarHeightDp: Int = 0,
     cutoutBottomDp: Int = 0,
@@ -227,6 +230,7 @@ fun IslandCapsule(
     onMediaCustomAction: (MediaCustomActionItem) -> Unit = {},
     onToggleFavorite: () -> Unit = {},
     onOpenAudioOutput: () -> Unit = {},
+    onSecondaryLeftPx: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -342,28 +346,36 @@ fun IslandCapsule(
         }
     }
 
-    // 卡片收回頂端錨定液態回彈（模擬 iOS Dynamic Island 收合後微縮再彈回的果凍彈性）
+    // 卡片收合後輕微液態彈性落定（透過 graphicsLayer 均勻縮放，絕不裁切膠囊內容）
     val collapseBounceX = remember { Animatable(1f) }
     val collapseBounceY = remember { Animatable(1f) }
     var wasExpandedBefore by remember { mutableStateOf(expanded) }
     LaunchedEffect(expanded, settings.animationStyle) {
         if (wasExpandedBefore && !expanded) {
-            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.96f else 0.93f
-            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.02f else 1.05f
+            delay(110L)
+            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.985f else 0.97f
+            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.025f
             val reboundSpec = spring<Float>(
-                dampingRatio = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.62f else 0.46f,
-                stiffness = if (settings.animationStyle == AnimationStyle.SNAPPY) 360f else 205f,
+                dampingRatio = 0.56f,
+                stiffness = 340f,
             )
             launch {
-                collapseBounceX.animateTo(dipX, animationSpec = tween(durationMillis = 90))
+                collapseBounceX.animateTo(dipX, animationSpec = tween(durationMillis = 70))
                 collapseBounceX.animateTo(1f, animationSpec = reboundSpec)
             }
             launch {
-                collapseBounceY.animateTo(stretchY, animationSpec = tween(durationMillis = 90))
+                collapseBounceY.animateTo(stretchY, animationSpec = tween(durationMillis = 70))
                 collapseBounceY.animateTo(1f, animationSpec = reboundSpec)
             }
+        } else if (expanded) {
+            collapseBounceX.snapTo(1f)
+            collapseBounceY.snapTo(1f)
         }
         wasExpandedBefore = expanded
+    }
+
+    LaunchedEffect(showSecondary) {
+        if (!showSecondary) onSecondaryLeftPx(-1f)
     }
 
     // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
@@ -390,11 +402,16 @@ fun IslandCapsule(
         animationSpec = islandSpringSpec(settings.animationStyle),
         label = "dragOffsetX",
     )
+    val animatedHorizontalOffsetPx by animateFloatAsState(
+        targetValue = if (expanded) 0f else horizontalOffsetPx,
+        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = expanded),
+        label = "horizontalOffsetPx",
+    )
 
     val contentKey = "$expanded:${primary.id}:${quickReplyKey != null}"
     val showAuraBorder = primary !is IslandItem.IdleItem && (
         settings.themeStyle == IslandThemeStyle.DYNAMIC_GLOW ||
-            (settings.edgeGlowEnabled && settings.themeStyle != IslandThemeStyle.APPLE_OLED)
+            (settings.edgeGlowEnabled && settings.themeStyle != IslandThemeStyle.OBSIDIAN_OLED)
         )
 
     val baseDensity = LocalDensity.current
@@ -410,32 +427,19 @@ fun IslandCapsule(
         expanded = expanded,
         alignment = settings.alignment,
         fillTopEdge = fillTopExpanded,
-        compactWindowMode = compactWindowMode,
+        compactWindowMode = false,
         secondaryReservePx = secondaryReservePx,
         compactSidePadPx = compactSidePadPx,
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationX = horizontalOffsetPx + animatedDragX * 0.45f
+                translationX = animatedHorizontalOffsetPx + (animatedDragX + externalDragX) * 0.45f
             },
         mainContent = {
             // ---------- 主膠囊 / 全寬展開大卡 ----------
             val collapsedMaxW = compactSpec.primaryMaxDp.dp
             Box(
-                modifier = (
-                    if (expanded) {
-                        Modifier.fillMaxWidth()
-                    } else {
-                        Modifier.widthIn(
-                            min = if (primary is IslandItem.IdleItem) (122f * scale).dp else 132.dp,
-                            max = collapsedMaxW,
-                        )
-                    }
-                    )
-                    .animateContentSize(
-                        animationSpec = islandMorphSpringSpec<IntSize>(settings.animationStyle, expanding = expanded),
-                        alignment = Alignment.TopCenter,
-                    )
+                modifier = Modifier
                     .graphicsLayer {
                         scaleX = (1f + (popScale.value - 1f) * 0.85f) * collapseBounceX.value
                         scaleY = (1f + (popScale.value - 1f) * 0.60f) * collapseBounceY.value
@@ -554,7 +558,7 @@ fun IslandCapsule(
                     )
                 }
 
-                // 液態黑曜石玻璃層：方向性微光與頂緣鏡面反光（比照 Apple / One UI 9 Now Bar 質感）
+                // 液態黑曜石玻璃層：方向性微光與頂緣鏡面反光
                 IslandLiquidGlassOverlay(
                     accentColor = accent,
                     expanded = expanded,
@@ -564,9 +568,9 @@ fun IslandCapsule(
                     modifier = Modifier.matchParentSize(),
                 )
 
-                // Apple Intelligence 流光細環邊框（僅於動態彩光 / Aether 玻璃顯示）
+                // 動態流光細環邊框（僅於動態彩光 / Aether 玻璃顯示）
                 if (showAuraBorder) {
-                    AppleAmbientAuraBorder(
+                    IslandAmbientAuraBorder(
                         color = accent,
                         cornerRadius = safeBottomCorner,
                         topCornerRadius = safeTopCorner,
@@ -580,7 +584,7 @@ fun IslandCapsule(
                     )
                 }
 
-                // 內容區塊（附 Apple 柔焦過場，並精算避開挖孔相機的展開上內距）
+                // 內容區塊（外層由內層 animateContentSize 驅動尺寸，避免裁切彈跳縮放）
                 val cardTopY = if (fillTopExpanded) 0 else settings.topOffsetDp
                 val effectiveCutoutBottom = maxOf(
                     cutoutBottomDp,
@@ -591,7 +595,14 @@ fun IslandCapsule(
                     fillTopExpanded -> maxOf((statusBarHeightDp * 0.72f).toInt(), 18).coerceIn(18, 54).dp
                     else -> 18.dp
                 }
-                AppleContentTransition(
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = islandMorphSpringSpec<IntSize>(settings.animationStyle, expanding = expanded),
+                        alignment = Alignment.TopCenter,
+                    ),
+                ) {
+                IslandContentTransition(
                     contentKey = contentKey,
                     animationStyle = settings.animationStyle,
                     expanding = expanded,
@@ -601,6 +612,10 @@ fun IslandCapsule(
                             .padding(start = 20.dp, end = 20.dp, top = expandedTopPad, bottom = 18.dp)
                     } else {
                         Modifier
+                            .widthIn(
+                                min = if (primary is IslandItem.IdleItem) (122f * scale).dp else 132.dp,
+                                max = collapsedMaxW,
+                            )
                             .height(pillHeight)
                             .padding(
                                 start = (12f * scale).dp + leadingSafePadDp,
@@ -661,6 +676,7 @@ fun IslandCapsule(
                         )
                     }
                 }
+                }
             }
         },
         secondaryContent = if (splitFraction > 0.02f && secondary != null) {
@@ -689,6 +705,9 @@ fun IslandCapsule(
                         strings = strings,
                         nowMillis = nowMillis,
                         fraction = splitFraction,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onSecondaryLeftPx(coords.boundsInRoot().left)
+                        },
                         onClick = {
                             performHaptic(false)
                             onTapSecondary()
@@ -704,7 +723,7 @@ fun IslandCapsule(
 /**
  * 置中固定錨點排版：
  * - 展開時：主卡填滿螢幕頂部寬度（左右各留 8dp 邊距）並嚴格置中。
- * - 收合時：主膠囊始終錨定於水平正中央（對齊 1），即使右側分裂出衛星圓球或處於緊湊視窗也不會向左推擠。
+ * - 收合時：始終維持全寬統一座標系（不因視窗模式切換而偏移），主膠囊嚴格錨定水平正中央（alignment = 1）。
  */
 @Composable
 private fun CenteredSplitIslandLayout(
@@ -728,70 +747,37 @@ private fun CenteredSplitIslandLayout(
         modifier = modifier,
     ) { measurables, constraints ->
         val maxW = constraints.maxWidth
-        val resolvedCompactPad = if (compactSidePadPx > 0) compactSidePadPx else 6.dp.roundToPx()
-        val sideMarginPx = when {
-            expanded && fillTopEdge -> 0
-            !expanded && compactWindowMode -> 0
-            else -> 8.dp.roundToPx()
-        }
-        val usableW = (maxW - sideMarginPx * 2).coerceAtLeast(0)
+        val edgeMarginPx = 8.dp.roundToPx()
+        val maxAllowedW = if (expanded && !fillTopEdge) (maxW - edgeMarginPx * 2).coerceAtLeast(0) else maxW
 
-        if (expanded) {
-            val main = measurables[0].measure(
-                Constraints(minWidth = usableW, maxWidth = usableW)
-            )
-            val mainX = ((maxW - main.width) / 2).coerceAtLeast(0)
-            layout(maxW, main.height) {
-                main.placeRelative(mainX, 0)
-            }
-        } else if (compactWindowMode) {
-            val maxMainW = (maxW - secondaryReservePx - resolvedCompactPad * 2).coerceAtLeast(0)
-            val main = measurables[0].measure(
-                Constraints(minWidth = 0, maxWidth = if (maxMainW > 0) maxMainW else maxW)
-            )
-            val secondary = measurables.getOrNull(1)?.measure(
+        val main = measurables[0].measure(
+            Constraints(minWidth = 0, maxWidth = maxAllowedW)
+        )
+        val secondary = if (!expanded) {
+            measurables.getOrNull(1)?.measure(
                 Constraints(minWidth = 0, maxWidth = maxW)
             )
-            val layoutH = maxOf(main.height, secondary?.height ?: 0)
-            val secW = secondary?.width ?: 0
-            val mainX = when (alignment) {
-                0 -> resolvedCompactPad.coerceAtMost((maxW - main.width).coerceAtLeast(0))
-                2 -> (maxW - resolvedCompactPad - main.width - secW).coerceAtLeast(0)
-                else -> ((maxW - secondaryReservePx - main.width) / 2)
-                    .coerceIn(0, (maxW - main.width).coerceAtLeast(0))
-            }
-            layout(maxW, layoutH) {
-                main.placeRelative(mainX, (layoutH - main.height) / 2)
-                if (secondary != null) {
-                    val secX = (mainX + main.width).coerceAtMost((maxW - secondary.width).coerceAtLeast(0))
-                    secondary.placeRelative(secX, (layoutH - secondary.height) / 2)
-                }
-            }
         } else {
-            val main = measurables[0].measure(
-                Constraints(minWidth = 0, maxWidth = usableW)
-            )
-            val secondary = measurables.getOrNull(1)?.measure(
-                Constraints(minWidth = 0, maxWidth = maxW)
-            )
-            val layoutH = maxOf(main.height, secondary?.height ?: 0)
-            val secW = secondary?.width ?: 0
-            val mainX = when (alignment) {
-                0 -> sideMarginPx
-                2 -> (maxW - sideMarginPx - main.width - secW).coerceAtLeast(sideMarginPx)
-                else -> ((maxW - main.width) / 2).coerceIn(
-                    sideMarginPx,
-                    (maxW - sideMarginPx - main.width).coerceAtLeast(sideMarginPx),
-                )
+            null
+        }
+        val layoutH = maxOf(main.height, secondary?.height ?: 0)
+        val secW = secondary?.width ?: 0
+        val mainX = if (expanded) {
+            ((maxW - main.width) / 2).coerceAtLeast(0)
+        } else {
+            when (alignment) {
+                0 -> edgeMarginPx.coerceAtMost((maxW - main.width).coerceAtLeast(0))
+                2 -> (maxW - edgeMarginPx - main.width - secW).coerceIn(0, (maxW - main.width).coerceAtLeast(0))
+                else -> ((maxW - main.width) / 2).coerceAtLeast(0)
             }
-            layout(maxW, layoutH) {
-                main.placeRelative(mainX, (layoutH - main.height) / 2)
-                if (secondary != null) {
-                    val secX = (mainX + main.width).coerceAtMost(
-                        (maxW - secondary.width - 2.dp.roundToPx()).coerceAtLeast(0)
-                    )
-                    secondary.placeRelative(secX, (layoutH - secondary.height) / 2)
-                }
+        }
+        layout(maxW, layoutH) {
+            main.placeRelative(mainX, 0)
+            if (secondary != null) {
+                val secX = (mainX + main.width).coerceAtMost(
+                    (maxW - secondary.width - 2.dp.roundToPx()).coerceAtLeast(0)
+                )
+                secondary.placeRelative(secX, 0)
             }
         }
     }
@@ -876,7 +862,7 @@ private fun CompactIslandBody(
     when (item) {
         is IslandItem.IdleItem -> when (settings.idleStyle) {
             IdleStyle.MINIMAL_PILL -> {
-                // 1:1 還原 iPhone Dynamic Island 待機膠囊比例：中央完全保留純黑避開前鏡頭
+                // 極簡待機膠囊比例：中央完全保留純黑避開前鏡頭
                 CutoutAwareCompactRow(
                     centerHoleGap = centerHoleGap,
                     pillHeight = pillHeight,
@@ -885,12 +871,12 @@ private fun CompactIslandBody(
                         Spacer(Modifier.width((18f * scale).dp))
                     },
                     right = {
-                        IosIndicatorDot(
-                            color = if (isCharging) AppleGreen else Color(0xFF30D158),
+                        PillIndicatorDot(
+                            color = if (isCharging) AetherGreen else Color(0xFF30D158),
                             size = (5.5f * scale).dp,
                             visible = true,
                         )
-                        IosCameraLens(size = (11f * scale).dp)
+                        PillCameraLens(size = (11f * scale).dp)
                     },
                 )
             }
@@ -922,7 +908,7 @@ private fun CompactIslandBody(
                     right = {
                         CircularProgressRing(
                             progress = bPct / 100f,
-                            color = if (isCharging) AppleGreen else if (bPct <= 20) AppleRed else Color.White,
+                            color = if (isCharging) AetherGreen else if (bPct <= 20) AetherRed else Color.White,
                             size = (15f * scale).dp,
                             strokeWidth = 2.dp,
                         )
@@ -952,9 +938,9 @@ private fun CompactIslandBody(
                     },
                     right = {
                         if (isCharging) {
-                            IosIndicatorDot(color = AppleGreen, size = (5.5f * scale).dp, visible = true)
+                            PillIndicatorDot(color = AetherGreen, size = (5.5f * scale).dp, visible = true)
                         }
-                        IosCameraLens(size = (11f * scale).dp)
+                        PillCameraLens(size = (11f * scale).dp)
                     },
                 )
             }
@@ -1008,7 +994,7 @@ private fun CompactIslandBody(
                             modifier = Modifier.widthIn(max = 84.dp),
                         )
                     }
-                    AppleWaveform(
+                    IslandWaveform(
                         playing = item.media.isPlaying,
                         accentColor = accent,
                         multicolor = settings.multicolorVisualizer,
@@ -1019,7 +1005,7 @@ private fun CompactIslandBody(
         }
 
         is IslandItem.TimerItem -> {
-            val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
+            val timerTint = if (item.isPaused) AetherOrange.copy(alpha = 0.72f) else AetherOrange
             val progress = when {
                 item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
                 !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
@@ -1074,12 +1060,12 @@ private fun CompactIslandBody(
                         modifier = Modifier
                             .size(iconSize)
                             .clip(CircleShape)
-                            .background(AppleGreen.copy(alpha = 0.22f)),
+                            .background(AetherGreen.copy(alpha = 0.22f)),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Call,
                             contentDescription = strings.cdCall,
-                            tint = AppleGreen,
+                            tint = AetherGreen,
                             modifier = Modifier.size(iconSize * 0.65f),
                         )
                     }
@@ -1098,9 +1084,9 @@ private fun CompactIslandBody(
                     )
                 },
                 right = {
-                    AppleWaveform(
+                    IslandWaveform(
                         playing = true,
-                        accentColor = AppleGreen,
+                        accentColor = AetherGreen,
                         multicolor = false,
                         scale = scale * 0.78f,
                     )
@@ -1119,12 +1105,12 @@ private fun CompactIslandBody(
                         modifier = Modifier
                             .size(iconSize)
                             .clip(CircleShape)
-                            .background(AppleBlue.copy(alpha = 0.24f)),
+                            .background(AetherBlue.copy(alpha = 0.24f)),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Navigation,
                             contentDescription = strings.cdNavigation,
-                            tint = AppleBlue,
+                            tint = AetherBlue,
                             modifier = Modifier.size(iconSize * 0.65f),
                         )
                     }
@@ -1154,7 +1140,7 @@ private fun CompactIslandBody(
                 pillHeight = pillHeight,
                 spacing = spacing,
                 left = {
-                    PulsingLiveDot(color = AppleRed, size = (7f * scale).dp, active = true)
+                    PulsingLiveDot(color = AetherRed, size = (7f * scale).dp, active = true)
                 },
                 right = {
                     Text(
@@ -1164,7 +1150,7 @@ private fun CompactIslandBody(
                         style = islandTextStyle(
                             fontSize = (13f * scale).sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = AppleRed,
+                            color = AetherRed,
                             lineHeightMultiplier = 1.15f,
                             tabularNums = true,
                         ),
@@ -1349,7 +1335,7 @@ private fun SystemEventCompact(
         }
 
         is SystemEvent.BluetoothAudio -> {
-            val tint = if (event.connected) AppleBlue else Color(0xFF94A3B8)
+            val tint = if (event.connected) AetherBlue else Color(0xFF94A3B8)
             CutoutAwareCompactRow(
                 centerHoleGap = centerHoleGap,
                 pillHeight = pillHeight,
@@ -1381,7 +1367,7 @@ private fun SystemEventCompact(
                     if (event.batteryPercent in 0..100) {
                         CircularProgressRing(
                             progress = event.batteryPercent / 100f,
-                            color = if (event.batteryPercent <= 20) AppleRed else AppleGreen,
+                            color = if (event.batteryPercent <= 20) AetherRed else AetherGreen,
                             size = (17f * scale).dp,
                             strokeWidth = 2.2.dp,
                         )
@@ -1392,9 +1378,9 @@ private fun SystemEventCompact(
 
         is SystemEvent.RingerMode -> {
             val (icon, label, color) = when (event.mode) {
-                RingerModeType.SILENT -> Triple(Icons.Filled.NotificationsOff, strings.ringerSilentShort, AppleRed)
-                RingerModeType.VIBRATE -> Triple(Icons.Filled.Vibration, strings.ringerVibrateShort, AppleOrange)
-                RingerModeType.NORMAL -> Triple(Icons.Filled.NotificationsActive, strings.ringerNormalShort, AppleGreen)
+                RingerModeType.SILENT -> Triple(Icons.Filled.NotificationsOff, strings.ringerSilentShort, AetherRed)
+                RingerModeType.VIBRATE -> Triple(Icons.Filled.Vibration, strings.ringerVibrateShort, AetherOrange)
+                RingerModeType.NORMAL -> Triple(Icons.Filled.NotificationsActive, strings.ringerNormalShort, AetherGreen)
             }
             CutoutAwareCompactRow(
                 centerHoleGap = centerHoleGap,
@@ -1433,8 +1419,8 @@ private fun SystemEventCompact(
                 pillHeight = pillHeight,
                 spacing = spacing,
                 left = {
-                    PulsingLiveDot(color = AppleOrange, size = (6.5f * scale).dp, active = true)
-                    Icon(Icons.Filled.Timer, contentDescription = strings.cdTimerDone, tint = AppleOrange, modifier = Modifier.size((17f * scale).dp))
+                    PulsingLiveDot(color = AetherOrange, size = (6.5f * scale).dp, active = true)
+                    Icon(Icons.Filled.Timer, contentDescription = strings.cdTimerDone, tint = AetherOrange, modifier = Modifier.size((17f * scale).dp))
                 },
                 right = {
                     Text(
@@ -1464,12 +1450,13 @@ private fun SecondarySatelliteBubble(
     strings: AppStrings,
     nowMillis: Long,
     fraction: Float,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val accent = Color(item.accentColor)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .graphicsLayer {
                 alpha = fraction.coerceIn(0f, 1f)
@@ -1499,7 +1486,7 @@ private fun SecondarySatelliteBubble(
 
             is IslandItem.TimerItem -> CircularProgressRing(
                 progress = if (item.totalMs > 0L) (item.remainingMs.toFloat() / item.totalMs).coerceIn(0f, 1f) else 0.72f,
-                color = AppleOrange,
+                color = AetherOrange,
                 size = size * 0.60f,
                 strokeWidth = 2.4.dp,
             )
@@ -1507,19 +1494,19 @@ private fun SecondarySatelliteBubble(
             is IslandItem.CallItem -> Icon(
                 Icons.Filled.Call,
                 contentDescription = strings.cdCall,
-                tint = AppleGreen,
+                tint = AetherGreen,
                 modifier = Modifier.size(size * 0.48f),
             )
 
             is IslandItem.NavigationItem -> Icon(
                 Icons.Filled.Navigation,
                 contentDescription = strings.cdNavigation,
-                tint = AppleBlue,
+                tint = AetherBlue,
                 modifier = Modifier.size(size * 0.48f),
             )
 
             is IslandItem.RecordingItem -> PulsingLiveDot(
-                color = AppleRed,
+                color = AetherRed,
                 size = size * 0.26f,
                 active = true,
             )
@@ -1559,7 +1546,7 @@ private fun SecondarySatelliteBubble(
             )
 
             is IslandItem.IdleItem -> PulsingLiveDot(
-                color = AppleCyan,
+                color = AetherCyan,
                 size = size * 0.24f,
                 active = false,
             )
@@ -1666,7 +1653,7 @@ private fun ExpandedIslandBody(
             is IslandItem.NavigationItem -> LiveGenericExpanded(
                 activity = item.activity,
                 badgeIcon = Icons.Filled.Navigation,
-                badgeColor = AppleBlue,
+                badgeColor = AetherBlue,
                 label = strings.navLabel,
                 strings = strings,
                 onOpenApp = { onOpenApp(item) },
@@ -1910,7 +1897,7 @@ private fun MusicExpanded(
                         onClick = { onMediaCustomAction(extra) },
                     )
                 }
-                AppleWaveform(
+                IslandWaveform(
                     playing = media.isPlaying,
                     accentColor = accent,
                     multicolor = settings.multicolorVisualizer,
@@ -1921,7 +1908,7 @@ private fun MusicExpanded(
         }
     }
 
-    // One UI 9 colorful animated waveform seekbar
+    // Colorful animated waveform seekbar
     if (media.durationMs > 0L) {
         var draggingFraction by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
         val baseFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -1929,7 +1916,7 @@ private fun MusicExpanded(
         val displayPosMs = (displayFraction * media.durationMs).toLong()
 
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            OneUi9WaveformSeekBar(
+            LiquidWaveformSeekBar(
                 progress = baseFraction,
                 isPlaying = media.isPlaying,
                 accentColor = accent,
@@ -1970,7 +1957,7 @@ private fun MusicExpanded(
         }
     }
 
-    // One UI 9 5-button transport deck: [Shuffle/Custom] — (Prev) (Play/Pause) (Next) — [Favorite/Rating/Custom]
+    // 5-button transport deck: [Shuffle/Custom] — (Prev) (Play/Pause) (Next) — [Favorite/Rating/Custom]
     Row(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -2351,7 +2338,7 @@ private fun NotificationExpanded(
                         lineHeightMultiplier = 1.24f,
                     ),
                     singleLine = true,
-                    cursorBrush = SolidColor(AppleCyan),
+                    cursorBrush = SolidColor(AetherCyan),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
@@ -2370,7 +2357,7 @@ private fun NotificationExpanded(
                 contentDescription = strings.cdSendReply,
                 size = 32.dp,
                 iconSize = 16.dp,
-                background = if (replyText.isNotBlank()) AppleBlue else Color.White.copy(alpha = 0.15f),
+                background = if (replyText.isNotBlank()) AetherBlue else Color.White.copy(alpha = 0.15f),
                 tint = Color.White,
                 onClick = {
                     if (replyText.isNotBlank()) onSendQuickReply(replyAction, replyText)
@@ -2388,7 +2375,7 @@ private fun NotificationExpanded(
                 ActionPillButton(
                     text = action.title,
                     icon = if (action.hasRemoteInput) Icons.AutoMirrored.Filled.Reply else null,
-                    background = if (action.hasRemoteInput) AppleBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
+                    background = if (action.hasRemoteInput) AetherBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
                     tint = if (action.hasRemoteInput) Color(0xFF64B5FF) else Color.White,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -2424,7 +2411,7 @@ private fun CallExpanded(
             avatar = activity.largeIcon ?: activity.appIcon,
             fallback = Icons.Filled.Call,
             size = 50.dp,
-            tint = AppleGreen,
+            tint = AetherGreen,
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -2452,7 +2439,7 @@ private fun CallExpanded(
                 style = islandTextStyle(
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = AppleGreen,
+                    color = AetherGreen,
                     lineHeightMultiplier = 1.20f,
                     tabularNums = true,
                 ),
@@ -2472,7 +2459,7 @@ private fun CallExpanded(
                 contentDescription = declineAction.title,
                 size = 44.dp,
                 iconSize = 22.dp,
-                background = AppleRed,
+                background = AetherRed,
                 tint = Color.White,
                 onClick = { onTriggerAction(declineAction) },
             )
@@ -2483,7 +2470,7 @@ private fun CallExpanded(
                 contentDescription = answerAction.title,
                 size = 44.dp,
                 iconSize = 22.dp,
-                background = AppleGreen,
+                background = AetherGreen,
                 tint = Color.White,
                 onClick = { onTriggerAction(answerAction) },
             )
@@ -2494,8 +2481,8 @@ private fun CallExpanded(
                 contentDescription = strings.cdOpenCall,
                 size = 40.dp,
                 iconSize = 20.dp,
-                background = AppleGreen.copy(alpha = 0.25f),
-                tint = AppleGreen,
+                background = AetherGreen.copy(alpha = 0.25f),
+                tint = AetherGreen,
                 onClick = onOpenApp,
             )
         }
@@ -2512,7 +2499,7 @@ private fun TimerExpanded(
     onTriggerAction: (NotificationActionItem) -> Unit,
     onOpenApp: () -> Unit,
 ) {
-    val timerTint = if (item.isPaused) AppleOrange.copy(alpha = 0.72f) else AppleOrange
+    val timerTint = if (item.isPaused) AetherOrange.copy(alpha = 0.72f) else AetherOrange
     val progress = when {
         item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
         !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
@@ -2606,8 +2593,8 @@ private fun TimerExpanded(
             ActionPillButton(
                 text = if (item.isPaused) strings.resumeLabel else strings.pauseLabel,
                 icon = if (item.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                background = AppleOrange.copy(alpha = 0.22f),
-                tint = AppleOrange,
+                background = AetherOrange.copy(alpha = 0.22f),
+                tint = AetherOrange,
                 modifier = Modifier.weight(1f),
                 onClick = onPauseResume,
             )
@@ -2622,8 +2609,8 @@ private fun TimerExpanded(
             ActionPillButton(
                 text = strings.cancelLabel,
                 icon = Icons.Filled.Close,
-                background = AppleRed.copy(alpha = 0.20f),
-                tint = AppleRed,
+                background = AetherRed.copy(alpha = 0.20f),
+                tint = AetherRed,
                 modifier = Modifier.weight(0.9f),
                 onClick = onCancel,
             )
@@ -2637,8 +2624,8 @@ private fun TimerExpanded(
                 ActionPillButton(
                     text = act.title,
                     icon = null,
-                    background = AppleOrange.copy(alpha = 0.22f),
-                    tint = AppleOrange,
+                    background = AetherOrange.copy(alpha = 0.22f),
+                    tint = AetherOrange,
                     modifier = Modifier.weight(1f),
                     onClick = { onTriggerAction(act) },
                 )
@@ -2667,9 +2654,9 @@ private fun RecordingExpanded(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(AppleRed.copy(alpha = 0.20f)),
+                .background(AetherRed.copy(alpha = 0.20f)),
         ) {
-            Icon(Icons.Filled.Mic, contentDescription = strings.cdRecording, tint = AppleRed, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.Mic, contentDescription = strings.cdRecording, tint = AetherRed, modifier = Modifier.size(24.dp))
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -2705,12 +2692,12 @@ private fun RecordingExpanded(
             style = islandTextStyle(
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = AppleRed,
+                color = AetherRed,
                 lineHeightMultiplier = 1.15f,
                 tabularNums = true,
             ),
         )
-        PulsingLiveDot(color = AppleRed, size = 8.dp, active = true)
+        PulsingLiveDot(color = AetherRed, size = 8.dp, active = true)
     }
     if (activity.actions.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2718,8 +2705,8 @@ private fun RecordingExpanded(
                 ActionPillButton(
                     text = act.title,
                     icon = null,
-                    background = AppleRed.copy(alpha = 0.22f),
-                    tint = AppleRed,
+                    background = AetherRed.copy(alpha = 0.22f),
+                    tint = AetherRed,
                     modifier = Modifier.weight(1f),
                     onClick = { onTriggerAction(act) },
                 )
@@ -2991,7 +2978,7 @@ private fun SystemEventExpanded(
         }
 
         is SystemEvent.BluetoothAudio -> {
-            val tint = if (event.connected) AppleBlue else Color(0xFF94A3B8)
+            val tint = if (event.connected) AetherBlue else Color(0xFF94A3B8)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3040,7 +3027,7 @@ private fun SystemEventExpanded(
                     ) {
                         CircularProgressRing(
                             progress = event.batteryPercent / 100f,
-                            color = if (event.batteryPercent <= 20) AppleRed else AppleGreen,
+                            color = if (event.batteryPercent <= 20) AetherRed else AetherGreen,
                             size = 38.dp,
                             strokeWidth = 3.5.dp,
                         )
@@ -3063,9 +3050,9 @@ private fun SystemEventExpanded(
 
         is SystemEvent.RingerMode -> {
             val (icon, title, desc, color) = when (event.mode) {
-                RingerModeType.SILENT -> Quad(Icons.Filled.NotificationsOff, strings.ringerSilentTitle, strings.ringerSilentDesc, AppleRed)
-                RingerModeType.VIBRATE -> Quad(Icons.Filled.Vibration, strings.ringerVibrateTitle, strings.ringerVibrateDesc, AppleOrange)
-                RingerModeType.NORMAL -> Quad(Icons.Filled.NotificationsActive, strings.ringerNormalTitle, strings.ringerNormalDesc, AppleGreen)
+                RingerModeType.SILENT -> Quad(Icons.Filled.NotificationsOff, strings.ringerSilentTitle, strings.ringerSilentDesc, AetherRed)
+                RingerModeType.VIBRATE -> Quad(Icons.Filled.Vibration, strings.ringerVibrateTitle, strings.ringerVibrateDesc, AetherOrange)
+                RingerModeType.NORMAL -> Quad(Icons.Filled.NotificationsActive, strings.ringerNormalTitle, strings.ringerNormalDesc, AetherGreen)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3112,7 +3099,7 @@ private fun SystemEventExpanded(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                PulsingLiveDot(color = AppleOrange, size = 12.dp, active = true)
+                PulsingLiveDot(color = AetherOrange, size = 12.dp, active = true)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.weight(1f),
@@ -3141,7 +3128,7 @@ private fun SystemEventExpanded(
                 ActionPillButton(
                     text = strings.gotItButton,
                     icon = null,
-                    background = AppleOrange,
+                    background = AetherOrange,
                     tint = Color.Black,
                     onClick = onCollapse,
                 )
@@ -3219,7 +3206,7 @@ private fun IdleHubExpanded(
             Icon(
                 imageVector = if (isCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryFull,
                 contentDescription = null,
-                tint = if (isCharging) AppleGreen else if (bPct <= 20) AppleRed else Color.White,
+                tint = if (isCharging) AetherGreen else if (bPct <= 20) AetherRed else Color.White,
                 modifier = Modifier.size(16.dp),
             )
             Text(
@@ -3237,7 +3224,7 @@ private fun IdleHubExpanded(
         }
     }
 
-    // 快捷最愛 App（dynamicSpot Pro Live Activities Shortcuts）
+    // 快捷最愛 App（待機中樞快捷啟動）
     if (settings.favoritePackages.isNotEmpty()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3285,7 +3272,7 @@ private fun IdleHubExpanded(
             ActionPillButton(
                 text = if (flashlightOn) strings.flashlightOnButton else strings.flashlightOffButton,
                 icon = Icons.Filled.FlashlightOn,
-                background = if (flashlightOn) AppleOrange else Color.White.copy(alpha = 0.12f),
+                background = if (flashlightOn) AetherOrange else Color.White.copy(alpha = 0.12f),
                 tint = if (flashlightOn) Color.Black else Color.White,
                 modifier = Modifier.weight(1f),
                 onClick = onToggleFlashlight,
@@ -3295,7 +3282,7 @@ private fun IdleHubExpanded(
             text = strings.quickTimer5MinButton,
             icon = Icons.Filled.Timer,
             background = Color.White.copy(alpha = 0.12f),
-            tint = AppleOrange,
+            tint = AetherOrange,
             modifier = Modifier.weight(1f),
             onClick = { onQuickStartTimer(5) },
         )
@@ -3303,7 +3290,7 @@ private fun IdleHubExpanded(
             text = strings.settingsButton,
             icon = Icons.Filled.Settings,
             background = Color.White.copy(alpha = 0.12f),
-            tint = AppleCyan,
+            tint = AetherCyan,
             modifier = Modifier.weight(0.85f),
             onClick = onOpenSettings,
         )

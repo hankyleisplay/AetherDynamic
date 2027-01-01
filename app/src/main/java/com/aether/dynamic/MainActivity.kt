@@ -113,10 +113,10 @@ import com.aether.dynamic.ui.AetherNavyCard
 import com.aether.dynamic.ui.AetherNavySurface
 import com.aether.dynamic.ui.AppPickerSheet
 import com.aether.dynamic.ui.AppStrings
-import com.aether.dynamic.ui.AppleBlue
-import com.aether.dynamic.ui.AppleGreen
-import com.aether.dynamic.ui.AppleOrange
-import com.aether.dynamic.ui.AppleRed
+import com.aether.dynamic.ui.AetherBlue
+import com.aether.dynamic.ui.AetherGreen
+import com.aether.dynamic.ui.AetherOrange
+import com.aether.dynamic.ui.AetherRed
 import com.aether.dynamic.ui.MarkdownText
 import com.aether.dynamic.ui.OledCardBorder
 import com.aether.dynamic.ui.Strings
@@ -283,9 +283,9 @@ private fun ControlCenterApp() {
                         icon = { Icon(tab.icon, contentDescription = tabLabel) },
                         label = { Text(tabLabel, fontSize = 11.5.sp) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AppleBlue,
-                            selectedTextColor = AppleBlue,
-                            indicatorColor = AppleBlue.copy(alpha = 0.16f),
+                            selectedIconColor = AetherBlue,
+                            selectedTextColor = AetherBlue,
+                            indicatorColor = AetherBlue.copy(alpha = 0.16f),
                             unselectedIconColor = Color.White.copy(alpha = 0.55f),
                             unselectedTextColor = Color.White.copy(alpha = 0.55f),
                         ),
@@ -418,18 +418,18 @@ private fun HomeTab(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(if (running) AppleGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
+                    .background(if (running) AetherGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Box(
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (running) AppleGreen else Color.White.copy(alpha = 0.45f))
+                        .background(if (running) AetherGreen else Color.White.copy(alpha = 0.45f))
                 )
                 Text(
                     text = if (running) strings.statusRunning else strings.statusStandby,
-                    color = if (running) AppleGreen else Color.White.copy(alpha = 0.75f),
+                    color = if (running) AetherGreen else Color.White.copy(alpha = 0.75f),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -455,7 +455,7 @@ private fun HomeTab(
                     onClick = onStart,
                     enabled = canStart && !running,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AppleBlue,
+                        containerColor = AetherBlue,
                         contentColor = Color.White,
                     ),
                     shape = RoundedCornerShape(14.dp),
@@ -467,7 +467,7 @@ private fun HomeTab(
                     onClick = onStop,
                     enabled = stopEnabled,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (stopEnabled) AppleRed.copy(alpha = 0.55f) else OledCardBorder),
+                    border = BorderStroke(1.dp, if (stopEnabled) AetherRed.copy(alpha = 0.55f) else OledCardBorder),
                     modifier = Modifier.weight(0.7f),
                 ) {
                     Text(strings.stopButton, color = if (stopEnabled) Color.White else Color.White.copy(alpha = 0.38f))
@@ -475,7 +475,7 @@ private fun HomeTab(
             }
         }
 
-        // 互動式即時動態島沙盒（可在 App 內直接體驗 Apple 液態展開與特效）
+        // 互動式即時動態島沙盒（可在 App 內直接體驗液態展開與特效）
         InteractiveSandboxCard(
             settings = settings,
             strings = strings,
@@ -585,7 +585,7 @@ private fun HomeTab(
                 }
             }
             if (remainingText.isNotBlank()) {
-                Text(remainingText, color = AppleOrange, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(remainingText, color = AetherOrange, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Spacer(Modifier.height(8.dp))
             }
             Row(
@@ -621,7 +621,7 @@ private fun HomeTab(
                         Text(strings.addMinuteLong)
                     }
                     OutlinedButton(onClick = { IslandBus.setTimer(TimerState()) }) {
-                        Text(strings.cancelLabel, color = AppleRed)
+                        Text(strings.cancelLabel, color = AetherRed)
                     }
                 }
             }
@@ -833,7 +833,7 @@ private fun buildDemoDisplayState(
             ),
             supportsRating = true,
             isLiked = liked,
-            outputDeviceName = "Galaxy Buds3 Pro",
+            outputDeviceName = "Aether Buds Pro",
             outputDeviceType = AudioOutputType.BLUETOOTH,
         )
     )
@@ -909,7 +909,7 @@ private fun buildDemoDisplayState(
             packageName = "com.android.chrome",
             appLabel = "Chrome",
             kind = ActivityKind.DOWNLOAD,
-            title = "AetherDynamic-v0.2.7.apk",
+            title = "AetherDynamic-v0.2.8.apk",
             text = strings.demoDlText,
             accentColor = 0xFF22D3EE.toInt(),
             isOngoing = true,
@@ -933,7 +933,7 @@ private fun buildDemoDisplayState(
         )
         DemoScene.BLUETOOTH -> listOf(
             IslandItem.SystemEventItem(
-                SystemEvent.BluetoothAudio("AirPods Pro", true, 92, nowMillis + 60_000L),
+                SystemEvent.BluetoothAudio("Aether Buds Pro", true, 92, nowMillis + 60_000L),
                 0xFF0A84FF.toInt(),
             )
         )
@@ -1103,7 +1103,7 @@ private fun AppsTab(
 }
 
 // =========================================================================
-// 分頁 3：外觀與 Apple 特效
+// 分頁 3：外觀與動態特效
 // =========================================================================
 
 @Composable
@@ -1502,7 +1502,7 @@ private fun PermissionChecklistRow(
         Icon(
             imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (granted) AppleGreen else Color.White.copy(alpha = 0.35f),
+            tint = if (granted) AetherGreen else Color.White.copy(alpha = 0.35f),
             modifier = Modifier.size(20.dp),
         )
         Column(Modifier.weight(1f)) {
@@ -1513,7 +1513,7 @@ private fun PermissionChecklistRow(
             onClick = onClick,
             enabled = !granted,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, if (granted) AppleGreen.copy(alpha = 0.3f) else OledCardBorder),
+            border = BorderStroke(1.dp, if (granted) AetherGreen.copy(alpha = 0.3f) else OledCardBorder),
         ) {
             Text(if (granted) strings.permEnabled else strings.permSetup, fontSize = 12.sp)
         }
@@ -1543,7 +1543,7 @@ private fun ToggleRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = AppleGreen,
+                checkedTrackColor = AetherGreen,
             ),
         )
     }
@@ -1561,7 +1561,7 @@ private fun LabeledSlider(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(valueLabel, color = AppleBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(valueLabel, color = AetherBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
@@ -1569,7 +1569,7 @@ private fun LabeledSlider(
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
-                activeTrackColor = AppleBlue,
+                activeTrackColor = AetherBlue,
                 inactiveTrackColor = Color.White.copy(alpha = 0.16f),
             ),
         )

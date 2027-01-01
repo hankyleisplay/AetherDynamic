@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.8
+
+- 雙視窗零縮放懸浮架構（`IslandOverlayController`）：顯示層永久維持 `MATCH_PARENT` 寬度與固定高度，收合時設為 `FLAG_NOT_TOUCHABLE` 並由透明原生 `CollapsedTouchProxyView`（依 `CompactWindowMetrics` 精算範圍）承接點擊、長按、衛星氣泡與拖曳手勢，徹底消除收合展開向左抖動並完整放行螢幕頂端左右系統手勢。
+- 零過衝收合動畫（`IslandEffects` / `IslandContent`）：提高收合 `islandMorphSpringSpec` 阻尼比（`0.90` / `0.84` / `0.96`）、重構外層視覺容器包裹內層 `animateContentSize` 讓寬高平滑變形且回彈不被裁切、收合轉場改為無模糊 `200ms FastOutSlowInEasing` 並統一置中 `CenteredSplitIslandLayout`（衛星氣泡鎖定頂列）。
+- 全面原創 **Aether Dynamic** 命名與品牌清理：特效模組更名為 `IslandEffects.kt`，主題與動畫枚舉改為 `OBSIDIAN_OLED` / `FLUID_SPRING`（含 SharedPreferences 自動遷移），移除 UI、資源、程式碼、`README.md` 與新發行說明中的第三方品牌字樣。
+- 新增回歸單元測試：`AppStringsTest` 禁用字樣掃描測試與 `CompactWindowMetricsTest` 收合阻尼比測試（`>= 0.80f`），並提供雙語 Release Notes。
+
 ## v0.2.7
 
 - One UI 9 風格音樂播放器大改版：新增彩色動態波形進度條（`OneUi9WaveformSeekBar`，播放時隨封面主色流動發光、暫停自動拉直、支援點擊/拖曳且不與切卡手勢衝突）、隨機播放 / 加入最愛 / 重複播放按鈕（支援 `PlaybackState.CustomAction` 與 `ACTION_SET_RATING`）及目前音訊輸出裝置膠囊（`AudioOutputResolver` + `AudioDeviceCallback`，如 `Galaxy Buds3 Pro` / `USB 音訊` / `此手機`，點擊開啟系統音量/輸出面板）。

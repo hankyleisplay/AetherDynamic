@@ -28,7 +28,7 @@ import java.lang.ref.WeakReference
 
 /**
  * 選配無障礙服務：僅用於取得 `TYPE_ACCESSIBILITY_OVERLAY` 視窗層級，
- * 以支援狀態列上方與鎖定畫面之完整覆蓋（比照 dynamicSpot 機制）。
+ * 以支援狀態列上方與鎖定畫面之完整覆蓋。
  * 嚴格遵守 `settings.enabled` 開關，關閉時立即卸載懸浮視窗。
  * 不讀取任何螢幕文字或執行自動操作，完全本機隱私保護。
  */

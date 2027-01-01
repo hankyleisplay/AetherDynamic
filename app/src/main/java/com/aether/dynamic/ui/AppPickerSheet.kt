@@ -139,7 +139,7 @@ fun AppPickerSheet(
                 if (maxSelection != null) {
                     Text(
                         "${selectedPackages.size}/$maxSelection",
-                        color = AppleBlue,
+                        color = AetherBlue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -188,7 +188,7 @@ fun AppPickerSheet(
                         .fillMaxWidth()
                         .height(220.dp),
                 ) {
-                    CircularProgressIndicator(color = AppleBlue)
+                    CircularProgressIndicator(color = AetherBlue)
                 }
             } else {
                 LazyColumn(
@@ -208,7 +208,7 @@ fun AppPickerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (checked) AppleBlue.copy(alpha = 0.14f) else Color.Transparent)
+                                .background(if (checked) AetherBlue.copy(alpha = 0.14f) else Color.Transparent)
                                 .clickable(enabled = canToggle) {
                                     val next = if (checked) selectedPackages - entry.packageName
                                     else selectedPackages + entry.packageName

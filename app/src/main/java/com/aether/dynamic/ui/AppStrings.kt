@@ -401,24 +401,24 @@ data class AppStrings(
         "已拔除充電", "Unplugged" -> chargingUnplugged
         "電量已充飽", "Fully Charged" -> batteryFull
         "電量偏低", "Low Battery" -> batteryLow
-        "MagSafe 快速充電", "MagSafe Fast Charging" -> demoChargingLabel
+        "無線閃充中", "Turbo Wireless Charging" -> demoChargingLabel
         else -> raw.ifBlank { if (plugged) chargingStandard else chargingUnplugged }
     }
 
     fun themeLabel(style: IslandThemeStyle): String = when (style) {
-        IslandThemeStyle.APPLE_OLED -> if (isEnglish) "Apple OLED Black" else style.label
+        IslandThemeStyle.OBSIDIAN_OLED -> if (isEnglish) "Obsidian OLED Black" else style.label
         IslandThemeStyle.DYNAMIC_GLOW -> if (isEnglish) "Dynamic Glow" else style.label
         IslandThemeStyle.AETHER_GLASS -> if (isEnglish) "Aether Glass" else style.label
     }
 
     fun themeDesc(style: IslandThemeStyle): String = when (style) {
-        IslandThemeStyle.APPLE_OLED -> if (isEnglish) "Pure black liquid capsule with hairline specular rim" else style.description
+        IslandThemeStyle.OBSIDIAN_OLED -> if (isEnglish) "Pure black liquid capsule with hairline specular rim" else style.description
         IslandThemeStyle.DYNAMIC_GLOW -> if (isEnglish) "Ambient breathing aura synced to album & app colors" else style.description
         IslandThemeStyle.AETHER_GLASS -> if (isEnglish) "Translucent deep cyan glass with cool rim lighting" else style.description
     }
 
     fun animationLabel(style: AnimationStyle): String = when (style) {
-        AnimationStyle.IOS_SPRING -> if (isEnglish) "iOS Spring" else style.label
+        AnimationStyle.FLUID_SPRING -> if (isEnglish) "Fluid Spring" else style.label
         AnimationStyle.ELASTIC_JELLY -> if (isEnglish) "Fluid Jelly" else style.label
         AnimationStyle.SNAPPY -> if (isEnglish) "Snappy" else style.label
     }
@@ -429,7 +429,7 @@ data class AppStrings(
     }
 
     fun idleStyleLabel(style: IdleStyle): String = when (style) {
-        IdleStyle.MINIMAL_PILL -> if (isEnglish) "iOS Indicator Dot" else style.label
+        IdleStyle.MINIMAL_PILL -> if (isEnglish) "Minimal Indicator Dot" else style.label
         IdleStyle.CLOCK_BATTERY -> if (isEnglish) "Time & Battery" else style.label
         IdleStyle.SHORTCUTS_DOT -> if (isEnglish) "Minimal Black" else style.label
     }
@@ -463,7 +463,7 @@ object Strings {
         tabApps = "應用",
         tabAppearance = "外觀",
         tabBehavior = "互動",
-        headerSubtitle = "全 App 喚醒 · Apple 液態動態島 · Pro 功能全開",
+        headerSubtitle = "全 App 喚醒 · 液態黑曜石動態島 · 專業功能全開",
         statusRunning = "運作中",
         statusStandby = "待命",
         controlRunningEnhanced = "動態島運作中（鎖屏與狀態列增強模式）",
@@ -500,7 +500,7 @@ object Strings {
         demoNavTitle = "300 公尺後右轉",
         demoNavText = "信義路五段 · 預計 12 分鐘抵達",
         demoDlText = "正在下載 · 剩餘 8 秒",
-        demoChargingLabel = "MagSafe 快速充電",
+        demoChargingLabel = "無線閃充中",
         permissionsTitle = "權限與增強設定",
         permEnabled = "已啟用",
         permSetup = "設定",
@@ -515,7 +515,7 @@ object Strings {
         permPostNotifTitle = "通知顯示權限",
         permPostNotifDesc = "顯示前景服務運作中常駐通知",
         permBtTitle = "藍牙耳機權限（選配）",
-        permBtDesc = "連線藍牙耳機時顯示 AirPods 風格彈窗與電量",
+        permBtDesc = "連線藍牙耳機時顯示專屬連線彈窗與電量",
         quickTimerTitle = "快速倒數計時器",
         timerPausedSuffix = "（已暫停）",
         resumeLabel = "繼續",
@@ -531,7 +531,7 @@ object Strings {
         manageAllowlistButton = "選擇允許喚醒的 App 白名單",
         liveActivitiesTitle = "即時動態（Live Activities）",
         liveMusicTitle = "音樂與媒體",
-        liveMusicDesc = "One UI 9 彩色波形進度條、隨機/最愛按鈕與音訊輸出裝置",
+        liveMusicDesc = "彩色動態波形進度條、隨機/最愛按鈕與音訊輸出裝置",
         liveNotifTitle = "所有通知彈出",
         liveNotifDesc = "支援 MessagingStyle、大圖與快捷回覆",
         liveOngoingTitle = "持續性即時動態",
@@ -546,11 +546,11 @@ object Strings {
         liveDownloadDesc = "動態顯示百分比與進度環",
         systemEventsTitle = "系統事件彈窗",
         sysChargingTitle = "充電 / 快充 / 低電量 / 充飽",
-        sysChargingDesc = "MagSafe 風格綠色充電環與電量提示",
+        sysChargingDesc = "發光綠色充電環與電量狀態提示",
         sysBluetoothTitle = "藍牙耳機連線",
-        sysBluetoothDesc = "AirPods 風格彈窗與耳機電量環",
+        sysBluetoothDesc = "無線耳機連線彈窗與電量進度環",
         sysRingerTitle = "靜音 / 震動 / 響鈴切換",
-        sysRingerDesc = "比照 iPhone 靜音鍵動畫提示",
+        sysRingerDesc = "切換系統鈴聲模式時顯示即時動畫提示",
         favoritesCardTitle = "待機快捷最愛 App（最多 5 個）",
         favoritesEmptyDesc = "展開待機膠囊時可一鍵啟動最愛 App",
         favoritesButton = "設定快捷啟動 App",
@@ -567,8 +567,8 @@ object Strings {
         pickerClear = "清除",
         appearanceTitle = "外觀與特效",
         themeCardTitle = "膠囊主題",
-        animationCardTitle = "Apple 動畫物理",
-        persistenceCardTitle = "持久顯示（Apple 膠囊）",
+        animationCardTitle = "流體動畫物理",
+        persistenceCardTitle = "持久顯示（常駐膠囊）",
         idleContentLabel = "待機膠囊內容",
         positionCardTitle = "位置與尺寸（型號偵測與挖孔對齊）",
         fillStatusBarTitle = "偵測通知列並填滿上方空缺",
@@ -598,7 +598,7 @@ object Strings {
         langFollowSystem = "跟隨系統",
         langZhTw = "繁體中文",
         langEn = "English",
-        gesturesCardTitle = "手勢與互動（dynamicSpot Pro）",
+        gesturesCardTitle = "手勢與互動",
         tapNotifOpenTitle = "點擊通知直接開啟 App",
         tapNotifOpenDesc = "開啟時輕點通知膠囊立即跳轉來源 App，長按展開預覽",
         tapToExpandTitle = "點擊展開 / 長按開啟 App",
@@ -615,7 +615,7 @@ object Strings {
         hapticDesc = "點擊、長按、滑動與插電時提供細膩震動",
         persistenceNotifCardTitle = "持久通知與自動展開",
         keepPersistentTitle = "通知常駐保留（直到手動清除）",
-        keepPersistentDesc = "類似 Apple 膠囊，不自動消失",
+        keepPersistentDesc = "通知常駐於頂部膠囊，直到手動滑掉清除",
         notifDurationLabel = "通知停留時間",
         autoExpandTitle = "新通知自動展開彈出",
         autoExpandDesc = "收到訊息時自動展開預覽與回覆按鈕",
@@ -638,7 +638,7 @@ object Strings {
         verifiedLaunchingInstaller = "驗證通過（SHA-256 + 簽章），開啟系統安裝器",
         updateSecurityNote = "更新會驗證 SHA-256、套件名稱、版本與簽章指紋，絕不靜默安裝。",
         aboutCardTitle = "關於",
-        aboutBody = "Kotlin + Jetpack Compose · Apple OLED / Liquid Island\n" +
+        aboutBody = "Kotlin + Jetpack Compose · Aether Liquid OLED\n" +
             "通知、媒體與即時動態皆只在本機即時渲染，絕不上傳伺服器；" +
             "網路權限僅用於檢查 GitHub Releases 更新。",
         cdCall = "通話",
@@ -713,7 +713,7 @@ object Strings {
         tabApps = "Apps",
         tabAppearance = "Style",
         tabBehavior = "System",
-        headerSubtitle = "All-App Wake · Apple Liquid Island · Pro Unlocked",
+        headerSubtitle = "All-App Wake · Liquid Obsidian Island · Full Features",
         statusRunning = "Active",
         statusStandby = "Standby",
         controlRunningEnhanced = "Dynamic Island running (lock screen & status bar enhanced)",
@@ -750,7 +750,7 @@ object Strings {
         demoNavTitle = "Turn right in 300 m",
         demoNavText = "Xinyi Rd Sec 5 · ETA 12 min",
         demoDlText = "Downloading · 8s left",
-        demoChargingLabel = "MagSafe Fast Charging",
+        demoChargingLabel = "Turbo Wireless Charging",
         permissionsTitle = "Permissions & Enhancements",
         permEnabled = "Enabled",
         permSetup = "Allow",
@@ -765,7 +765,7 @@ object Strings {
         permPostNotifTitle = "Show Notifications",
         permPostNotifDesc = "Display the foreground service status notification",
         permBtTitle = "Bluetooth Headset Access (Optional)",
-        permBtDesc = "Show AirPods-style popups and battery rings for headsets",
+        permBtDesc = "Show wireless headset connection popups and battery rings",
         quickTimerTitle = "Quick Countdown Timer",
         timerPausedSuffix = " (Paused)",
         resumeLabel = "Resume",
@@ -781,7 +781,7 @@ object Strings {
         manageAllowlistButton = "Manage allowlist (selected apps only)",
         liveActivitiesTitle = "Live Activities",
         liveMusicTitle = "Music & Media",
-        liveMusicDesc = "One UI 9 animated waveform seek bar, shuffle/favorite controls & output device",
+        liveMusicDesc = "Animated multicolor waveform seek bar, shuffle/favorite controls & output device",
         liveNotifTitle = "All Notification Popups",
         liveNotifDesc = "Supports MessagingStyle, big images, and Quick Reply",
         liveOngoingTitle = "Ongoing Live Activities",
@@ -796,11 +796,11 @@ object Strings {
         liveDownloadDesc = "Live progress ring and percentage readout",
         systemEventsTitle = "System Event Popups",
         sysChargingTitle = "Charging / Fast / Low / Full",
-        sysChargingDesc = "MagSafe-style green charge ring and battery alerts",
+        sysChargingDesc = "Luminous green charge ring and battery alerts",
         sysBluetoothTitle = "Bluetooth Audio",
-        sysBluetoothDesc = "AirPods-style connection popup and battery ring",
+        sysBluetoothDesc = "Wireless headset connection popup and battery ring",
         sysRingerTitle = "Silent / Vibrate / Ring",
-        sysRingerDesc = "iPhone-style ringer mode indicator",
+        sysRingerDesc = "Animated banner when switching ringer modes",
         favoritesCardTitle = "Idle Quick Launch Favorites (Up to 5)",
         favoritesEmptyDesc = "Launch favorite apps from the expanded idle capsule",
         favoritesButton = "Choose Favorite Apps",
@@ -817,7 +817,7 @@ object Strings {
         pickerClear = "Clear",
         appearanceTitle = "Style & Effects",
         themeCardTitle = "Capsule Theme",
-        animationCardTitle = "Apple Motion Physics",
+        animationCardTitle = "Motion Physics",
         persistenceCardTitle = "Persistence (Always-on Pill)",
         idleContentLabel = "Idle Pill Style",
         positionCardTitle = "Position & Cutout Alignment",
@@ -848,7 +848,7 @@ object Strings {
         langFollowSystem = "Follow System",
         langZhTw = "繁體中文",
         langEn = "English",
-        gesturesCardTitle = "Gestures & Interaction (dynamicSpot Pro)",
+        gesturesCardTitle = "Gestures & Interaction",
         tapNotifOpenTitle = "Tap notification to open app",
         tapNotifOpenDesc = "Tap opens source app directly; long-press expands preview",
         tapToExpandTitle = "Tap to expand / hold to open",
@@ -865,7 +865,7 @@ object Strings {
         hapticDesc = "Tactile feedback on tap, hold, swipe, and charging",
         persistenceNotifCardTitle = "Persistent Notifications & Auto-Expand",
         keepPersistentTitle = "Keep notifications until dismissed",
-        keepPersistentDesc = "Stay visible like Apple's capsule until cleared",
+        keepPersistentDesc = "Keep notifications pinned in the capsule until cleared",
         notifDurationLabel = "Notification timeout",
         autoExpandTitle = "Auto-expand incoming notifications",
         autoExpandDesc = "Briefly expand messages with preview and reply buttons",
@@ -888,7 +888,7 @@ object Strings {
         verifiedLaunchingInstaller = "Verified (SHA-256 + signature). Opening installer…",
         updateSecurityNote = "Updates verify SHA-256, package name, version, and signing cert; never silent.",
         aboutCardTitle = "About",
-        aboutBody = "Kotlin + Jetpack Compose · Apple OLED / Liquid Island\n" +
+        aboutBody = "Kotlin + Jetpack Compose · Aether Liquid OLED\n" +
             "Notifications, media, and live activities render locally on-device and are never uploaded. " +
             "Internet access is used solely to check GitHub Releases for updates.",
         cdCall = "Call",

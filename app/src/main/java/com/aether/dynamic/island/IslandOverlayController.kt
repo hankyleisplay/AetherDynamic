@@ -1,16 +1,20 @@
 package com.aether.dynamic.island
 
-import android.app.Activity
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateDpAsState
@@ -21,11 +25,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -41,12 +44,14 @@ import com.aether.dynamic.MainActivity
 import com.aether.dynamic.notify.DynamicNotificationListener
 import com.aether.dynamic.ui.AetherDynamicTheme
 import com.aether.dynamic.ui.Strings
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 可偵測點擊膠囊外部（ACTION_OUTSIDE）的容器，支援點擊空白處自動收合。
+ * Container detecting outside touches (`ACTION_OUTSIDE`) when expanded so tapping
+ * outside collapses the card cleanly.
  */
 private class IslandTouchContainer(
     context: Context,
@@ -61,9 +66,106 @@ private class IslandTouchContainer(
 }
 
 /**
- * 動態島懸浮視窗控制器：同時支援 `TYPE_APPLICATION_OVERLAY` 與 `TYPE_ACCESSIBILITY_OVERLAY`。
- * 展開時採全寬視窗支援無縫滿版與彈性收合動畫；收合靜止後立即縮回僅包覆膠囊本體的緊湊視窗，
- * 讓左上 Now Bar / 通知列與右上控制中心（Quick Panel）觸控完全不被遮擋。
+ * Transparent compact touch proxy window positioned strictly over the collapsed pill
+ * (and secondary satellite bubble if present). Keeps the visual Compose window fixed
+ * at MATCH_PARENT so SurfaceFlinger never resizes, shifts left, or crops during morphs,
+ * while letting status-bar / Control Center / Now Bar touches pass straight through.
+ */
+private class CollapsedTouchProxyView(
+    context: Context,
+    private val onTapAtRawX: (Float) -> Unit,
+    private val onLongPress: () -> Unit,
+    private val onDragX: (Float) -> Unit,
+    private val onSwipe: (delta: Int) -> Unit,
+) : View(context) {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+    private val swipeThresholdPx = 56f * context.resources.displayMetrics.density.coerceAtLeast(1f) * 0.40f
+
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var isDragging = false
+    private var longPressFired = false
+
+    private val longPressRunnable = Runnable {
+        if (!isDragging) {
+            longPressFired = true
+            onLongPress()
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                isDragging = false
+                longPressFired = false
+                handler.removeCallbacks(longPressRunnable)
+                handler.postDelayed(longPressRunnable, longPressTimeoutMs)
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!isDragging && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
+                    handler.removeCallbacks(longPressRunnable)
+                    isDragging = true
+                } else if (!isDragging && abs(dy) > touchSlop) {
+                    handler.removeCallbacks(longPressRunnable)
+                }
+                if (isDragging) {
+                    onDragX(dx)
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPressRunnable)
+                if (isDragging) {
+                    val dx = event.rawX - downRawX
+                    onDragX(0f)
+                    isDragging = false
+                    if (abs(dx) >= swipeThresholdPx) {
+                        onSwipe(if (dx < 0f) 1 else -1)
+                    }
+                } else if (!longPressFired) {
+                    onTapAtRawX(event.rawX)
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
+                if (isDragging) {
+                    onDragX(0f)
+                }
+                isDragging = false
+                longPressFired = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(longPressRunnable)
+        super.onDetachedFromWindow()
+    }
+}
+
+/**
+ * Dynamic Island overlay controller using a **Two-Window Zero-Resize Architecture**:
+ * 1. `rootContainer` (Visual Canvas): stays permanently fixed at `MATCH_PARENT` width
+ *    and constant height. When collapsed, it has `FLAG_NOT_TOUCHABLE` so touches pass
+ *    straight through to OS status-bar panels (Now Bar / Quick Panel) without ever
+ *    resizing SurfaceFlinger buffers or causing leftward jitter / post-collapse cropping.
+ * 2. `touchProxyView` (Collapsed Touch Proxy): transparent native window sized tightly
+ *    to the collapsed pill via `CompactWindowMetrics`, handling tap / long-press / swipe
+ *    when collapsed and hiding (`GONE` + `FLAG_NOT_TOUCHABLE`) while expanded.
  */
 class IslandOverlayController(
     private val context: Context,
@@ -79,33 +181,74 @@ class IslandOverlayController(
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var rootContainer: IslandTouchContainer? = null
     private var overlayComposeView: ComposeView? = null
+    private var touchProxyView: CollapsedTouchProxyView? = null
     private var isAttached = false
+
+    private val proxyDragXFlow = MutableStateFlow(0f)
+
+    @Volatile
+    private var latestDisplayState: IslandDisplayState? = null
+
+    @Volatile
+    private var latestSecondaryLeftPx: Float = -1f
 
     private var currentExpanded = false
     private var currentHasSecondary = false
-    private var currentIsIdle = true
     private var currentCompactTier = CompactWidthTier.IDLE_MINIMAL
     private var currentQuickReplyOpen = false
     private var hostVisible = true
     private var contentVisible = false
-    private var lastAppliedSignature: String = ""
+    private var lastVisualSignature: String = ""
+    private var lastProxySignature: String = ""
 
     private fun isEffectivelyVisible(): Boolean =
         hostVisible && contentVisible && IslandBus.settings.value.enabled
+
+    private fun performHaptic(strong: Boolean) {
+        if (!IslandBus.settings.value.hapticFeedback) return
+        val code = if (strong) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.VIRTUAL_KEY
+        runCatching { rootContainer?.performHapticFeedback(code) }
+    }
 
     fun attach(): Boolean {
         if (isAttached) return true
         val container = IslandTouchContainer(context) {
             val settings = IslandBus.settings.value
             if (settings.touchOutsideToCollapse && (IslandBus.expanded.value || IslandBus.quickReplyKey.value != null)) {
-                collapseCurrent()
+                collapseCurrent(latestDisplayState)
             }
         }.apply {
-            // Compose 的 WindowRecomposer 會從 window root（此容器）查詢 ViewTree Owners
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
         }
+
+        val proxy = CollapsedTouchProxyView(
+            context = context,
+            onTapAtRawX = { rawX ->
+                val state = latestDisplayState ?: return@CollapsedTouchProxyView
+                performHaptic(strong = false)
+                if (currentHasSecondary && latestSecondaryLeftPx > 0f && rawX >= latestSecondaryLeftPx) {
+                    handleSecondaryTap(state)
+                } else {
+                    handlePrimaryTap(state, expanded = false)
+                }
+            },
+            onLongPress = {
+                val state = latestDisplayState ?: return@CollapsedTouchProxyView
+                performHaptic(strong = true)
+                handlePrimaryLongPress(state, expanded = false)
+            },
+            onDragX = { dx ->
+                proxyDragXFlow.value = dx.coerceIn(-72f, 72f)
+            },
+            onSwipe = { delta ->
+                val state = latestDisplayState ?: return@CollapsedTouchProxyView
+                performHaptic(strong = false)
+                handleSwipe(state, delta)
+            },
+        )
+
         val composeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -132,6 +275,7 @@ class IslandOverlayController(
                     val cutoutBottomDp by IslandBus.cutoutBottomDp.collectAsState()
                     val cutoutWidthDp by IslandBus.cutoutWidthDp.collectAsState()
                     val cutoutPosition by IslandBus.cutoutPosition.collectAsState()
+                    val proxyDragX by proxyDragXFlow.collectAsState()
                     val deviceHasFlashlight = remember(context) { IslandService.hasFlashlight(context) }
                     val now by nowMillisFlow.collectAsState()
                     val flashlightOn by flashlightFlow.collectAsState()
@@ -151,18 +295,20 @@ class IslandOverlayController(
                         )
                     }
 
+                    SideEffect {
+                        latestDisplayState = displayState
+                    }
+
                     val effectiveExpanded = expandedManual || displayState.autoExpanded || quickReplyKey != null
                     val shouldHide = !settings.enabled || !isScreenInteractive || !displayState.visible ||
                         (settings.hideInLandscape && isLandscape) ||
                         (isLocked && !settings.showOnLockscreen)
                     val compactTier = CompactWindowMetrics.tierFor(displayState.primary, settings.idleStyle)
-                    var windowIsExpanded by remember { mutableStateOf(false) }
 
-                    // 展開前先放大視窗至全寬；收合時等待彈性動畫完全回彈靜止後再縮回緊湊視窗，避免截斷動畫與擋住狀態列左右觸控
+                    // Zero-delay layout flag sync: visual window NEVER changes size/x/y on expand/collapse
                     LaunchedEffect(
                         effectiveExpanded,
                         displayState.secondary != null,
-                        displayState.primary is IslandItem.IdleItem,
                         compactTier,
                         quickReplyKey != null,
                         shouldHide,
@@ -173,41 +319,22 @@ class IslandOverlayController(
                         settings.pillHeightDp,
                         settings.scale,
                         settings.fillStatusBarGap,
-                        settings.animationStyle,
                         statusBarHeightDp,
                         cutoutWidthDp,
                         cutoutPosition,
                     ) {
-                        val wasExpanded = currentExpanded
+                        currentExpanded = effectiveExpanded
                         currentHasSecondary = displayState.secondary != null
-                        currentIsIdle = displayState.primary is IslandItem.IdleItem
                         currentCompactTier = compactTier
                         currentQuickReplyOpen = quickReplyKey != null
                         contentVisible = !shouldHide
-
-                        if (shouldHide) {
-                            currentExpanded = false
-                            windowIsExpanded = false
-                            applyLayout(settings)
-                        } else if (effectiveExpanded) {
-                            currentExpanded = true
-                            applyLayout(settings)
-                            windowIsExpanded = true
-                        } else if (wasExpanded) {
-                            val collapseDelayMs = when (settings.animationStyle) {
-                                AnimationStyle.ELASTIC_JELLY -> 920L
-                                AnimationStyle.IOS_SPRING -> 760L
-                                AnimationStyle.SNAPPY -> 520L
-                            }
-                            delay(collapseDelayMs)
-                            currentExpanded = false
-                            windowIsExpanded = false
-                            applyLayout(settings)
-                        } else {
-                            currentExpanded = false
-                            windowIsExpanded = false
-                            applyLayout(settings)
+                        if (effectiveExpanded || shouldHide) {
+                            proxyDragXFlow.value = 0f
                         }
+                        if (!currentHasSecondary) {
+                            latestSecondaryLeftPx = -1f
+                        }
+                        applyLayout(settings)
                     }
 
                     val horizontalOffsetPx = settings.horizontalOffsetDp * context.resources.displayMetrics.density
@@ -247,54 +374,20 @@ class IslandOverlayController(
                                 quickReplyKey = quickReplyKey,
                                 flashlightOn = flashlightOn,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalOffsetPx = if (effectiveExpanded || !windowIsExpanded) 0f else horizontalOffsetPx,
-                                compactWindowMode = !windowIsExpanded,
+                                horizontalOffsetPx = horizontalOffsetPx,
+                                externalDragX = if (effectiveExpanded) 0f else proxyDragX,
+                                compactWindowMode = false,
                                 statusBarHeightDp = statusBarHeightDp,
                                 cutoutBottomDp = cutoutBottomDp,
                                 cutoutWidthDp = cutoutWidthDp,
                                 cutoutPosition = cutoutPosition,
                                 hasFlashlight = deviceHasFlashlight,
-                                onTapPrimary = {
-                                    val primary = displayState.primary
-                                    if (primary is IslandItem.NotificationItem) {
-                                        if (effectiveExpanded || settings.tapNotificationOpensApp) {
-                                            openItemApp(primary)
-                                            if (!primary.activity.isOngoing) {
-                                                IslandBus.dismissNotification(primary.activity.key)
-                                            }
-                                            collapseCurrent(displayState)
-                                        } else {
-                                            IslandBus.setExpanded(true)
-                                        }
-                                    } else if (settings.tapToExpand) {
-                                        if (effectiveExpanded) {
-                                            collapseCurrent(displayState)
-                                        } else {
-                                            IslandBus.setExpanded(true)
-                                        }
-                                    } else {
-                                        openItemApp(primary)
-                                        collapseCurrent(displayState)
-                                    }
+                                onSecondaryLeftPx = { leftPx ->
+                                    latestSecondaryLeftPx = leftPx
                                 },
-                                onLongPressPrimary = {
-                                    val primary = displayState.primary
-                                    if (primary is IslandItem.NotificationItem && !effectiveExpanded && settings.tapNotificationOpensApp) {
-                                        IslandBus.setExpanded(true)
-                                    } else if (settings.tapToExpand) {
-                                        openItemApp(primary)
-                                        collapseCurrent(displayState)
-                                    } else {
-                                        if (effectiveExpanded) collapseCurrent(displayState)
-                                        else IslandBus.setExpanded(true)
-                                    }
-                                },
-                                onTapSecondary = {
-                                    displayState.secondary?.let { sec ->
-                                        IslandBus.setSelectedActivityId(sec.id)
-                                        IslandBus.setExpanded(true)
-                                    }
-                                },
+                                onTapPrimary = { handlePrimaryTap(displayState, effectiveExpanded) },
+                                onLongPressPrimary = { handlePrimaryLongPress(displayState, effectiveExpanded) },
+                                onTapSecondary = { handleSecondaryTap(displayState) },
                                 onSwipeCycle = { delta ->
                                     val items = displayState.allItems
                                     if (items.size > 1) {
@@ -302,16 +395,7 @@ class IslandOverlayController(
                                         IslandBus.setSelectedActivityId(items[nextIdx].id)
                                     }
                                 },
-                                onSwipeDismiss = {
-                                    val item = displayState.primary
-                                    if (item is IslandItem.NotificationItem) {
-                                        IslandBus.dismissNotification(item.activity.key)
-                                        if (settings.syncClearSystemNotification) {
-                                            DynamicNotificationListener.cancelSystemNotification(item.activity.key)
-                                        }
-                                        collapseCurrent(displayState)
-                                    }
-                                },
+                                onSwipeDismiss = { dismissPrimaryNotification(displayState) },
                                 onCollapse = { collapseCurrent(displayState) },
                                 onOpenApp = { item ->
                                     openItemApp(item)
@@ -388,39 +472,70 @@ class IslandOverlayController(
         )
         rootContainer = container
         overlayComposeView = composeView
-        lastAppliedSignature = ""
-        return try {
-            windowManager.addView(container, buildLayoutParams(IslandBus.settings.value))
-            isAttached = true
+        touchProxyView = proxy
+        lastVisualSignature = ""
+        lastProxySignature = ""
+
+        val initialSettings = IslandBus.settings.value
+        val visualAdded = try {
+            windowManager.addView(container, buildVisualLayoutParams(initialSettings))
             true
-        } catch (_: SecurityException) {
-            runCatching { composeView.disposeComposition() }
-            overlayComposeView = null
-            rootContainer = null
-            false
-        } catch (_: WindowManager.BadTokenException) {
-            runCatching { composeView.disposeComposition() }
-            overlayComposeView = null
-            rootContainer = null
-            false
         } catch (_: Throwable) {
-            runCatching { composeView.disposeComposition() }
-            overlayComposeView = null
-            rootContainer = null
             false
         }
+        if (!visualAdded) {
+            runCatching { composeView.disposeComposition() }
+            overlayComposeView = null
+            rootContainer = null
+            touchProxyView = null
+            return false
+        }
+
+        val proxyAdded = try {
+            windowManager.addView(proxy, buildProxyLayoutParams(initialSettings))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        if (!proxyAdded) {
+            runCatching { composeView.disposeComposition() }
+            runCatching { windowManager.removeViewImmediate(container) }
+                .onFailure { runCatching { windowManager.removeView(container) } }
+            overlayComposeView = null
+            rootContainer = null
+            touchProxyView = null
+            return false
+        }
+
+        isAttached = true
+        applyLayout(initialSettings)
+        return true
     }
 
     fun detach() {
-        val view = rootContainer ?: return
+        val proxy = touchProxyView
+        val container = rootContainer
+        if (proxy == null && container == null) return
+
         isAttached = false
-        lastAppliedSignature = ""
-        view.visibility = View.GONE
-        runCatching { overlayComposeView?.disposeComposition() }
-        overlayComposeView = null
-        runCatching { windowManager.removeViewImmediate(view) }
-            .onFailure { runCatching { windowManager.removeView(view) } }
-        rootContainer = null
+        lastVisualSignature = ""
+        lastProxySignature = ""
+        proxyDragXFlow.value = 0f
+
+        if (proxy != null) {
+            proxy.visibility = View.GONE
+            runCatching { windowManager.removeViewImmediate(proxy) }
+                .onFailure { runCatching { windowManager.removeView(proxy) } }
+            touchProxyView = null
+        }
+        if (container != null) {
+            container.visibility = View.GONE
+            runCatching { overlayComposeView?.disposeComposition() }
+            overlayComposeView = null
+            runCatching { windowManager.removeViewImmediate(container) }
+                .onFailure { runCatching { windowManager.removeView(container) } }
+            rootContainer = null
+        }
     }
 
     fun setVisible(visible: Boolean) {
@@ -429,8 +544,77 @@ class IslandOverlayController(
     }
 
     fun updateLayout() {
-        lastAppliedSignature = ""
+        lastVisualSignature = ""
+        lastProxySignature = ""
         applyLayout(IslandBus.settings.value)
+    }
+
+    private fun handlePrimaryTap(displayState: IslandDisplayState, expanded: Boolean) {
+        val settings = IslandBus.settings.value
+        val primary = displayState.primary
+        if (primary is IslandItem.NotificationItem) {
+            if (expanded || settings.tapNotificationOpensApp) {
+                openItemApp(primary)
+                if (!primary.activity.isOngoing) {
+                    IslandBus.dismissNotification(primary.activity.key)
+                }
+                collapseCurrent(displayState)
+            } else {
+                IslandBus.setExpanded(true)
+            }
+        } else if (settings.tapToExpand) {
+            if (expanded) {
+                collapseCurrent(displayState)
+            } else {
+                IslandBus.setExpanded(true)
+            }
+        } else {
+            openItemApp(primary)
+            collapseCurrent(displayState)
+        }
+    }
+
+    private fun handlePrimaryLongPress(displayState: IslandDisplayState, expanded: Boolean) {
+        val settings = IslandBus.settings.value
+        val primary = displayState.primary
+        if (primary is IslandItem.NotificationItem && !expanded && settings.tapNotificationOpensApp) {
+            IslandBus.setExpanded(true)
+        } else if (settings.tapToExpand) {
+            openItemApp(primary)
+            collapseCurrent(displayState)
+        } else {
+            if (expanded) collapseCurrent(displayState)
+            else IslandBus.setExpanded(true)
+        }
+    }
+
+    private fun handleSecondaryTap(displayState: IslandDisplayState) {
+        displayState.secondary?.let { sec ->
+            IslandBus.setSelectedActivityId(sec.id)
+            IslandBus.setExpanded(true)
+        }
+    }
+
+    private fun handleSwipe(displayState: IslandDisplayState, delta: Int) {
+        val settings = IslandBus.settings.value
+        if (displayState.allItems.size > 1) {
+            val nextIdx = (displayState.selectedIndex + delta).mod(displayState.allItems.size)
+            IslandBus.setSelectedActivityId(displayState.allItems[nextIdx].id)
+        } else if (settings.swipeToDismiss && displayState.primary is IslandItem.NotificationItem) {
+            dismissPrimaryNotification(displayState)
+        }
+    }
+
+    private fun dismissPrimaryNotification(displayState: IslandDisplayState) {
+        val settings = IslandBus.settings.value
+        val item = displayState.primary
+        if (item is IslandItem.NotificationItem) {
+            IslandBus.dismissNotification(item.activity.key)
+            if (settings.syncClearSystemNotification) {
+                DynamicNotificationListener.cancelSystemNotification(item.activity.key)
+            }
+            collapseCurrent(displayState)
+        }
     }
 
     private fun collapseCurrent(displayState: IslandDisplayState? = null) {
@@ -442,80 +626,55 @@ class IslandOverlayController(
     }
 
     private fun applyLayout(settings: IslandSettings) {
-        val view = rootContainer ?: return
         if (!isAttached) return
         val visibleNow = isEffectivelyVisible()
-        val params = buildLayoutParams(settings)
-        val sig = "${params.width}|${params.height}|${params.x}|${params.y}|${params.gravity}|${params.flags}|$visibleNow"
-        view.visibility = if (visibleNow) View.VISIBLE else View.GONE
-        if (sig == lastAppliedSignature) return
-        lastAppliedSignature = sig
-        runCatching {
-            windowManager.updateViewLayout(view, params)
+        val expandedNow = visibleNow && (currentExpanded || currentQuickReplyOpen)
+        val proxyActiveNow = visibleNow && !currentExpanded && !currentQuickReplyOpen
+
+        val visualView = rootContainer
+        if (visualView != null) {
+            val params = buildVisualLayoutParams(settings)
+            val sig = "${params.width}|${params.height}|${params.x}|${params.y}|${params.gravity}|${params.flags}|$visibleNow"
+            visualView.visibility = if (visibleNow) View.VISIBLE else View.GONE
+            if (sig != lastVisualSignature) {
+                lastVisualSignature = sig
+                runCatching { windowManager.updateViewLayout(visualView, params) }
+            }
+        }
+
+        val proxy = touchProxyView
+        if (proxy != null) {
+            val params = buildProxyLayoutParams(settings)
+            val sig = "${params.width}|${params.height}|${params.x}|${params.y}|${params.gravity}|${params.flags}|$proxyActiveNow|$expandedNow"
+            proxy.visibility = if (proxyActiveNow) View.VISIBLE else View.GONE
+            if (sig != lastProxySignature) {
+                lastProxySignature = sig
+                runCatching { windowManager.updateViewLayout(proxy, params) }
+            }
         }
     }
 
-    private fun buildLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
+    /** Fixed full-width visual window: NEVER changes width/height/x/y between collapsed & expanded. */
+    private fun buildVisualLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
         val metrics: DisplayMetrics = context.resources.displayMetrics
         val density = metrics.density.coerceAtLeast(1f)
-        val screenWidthPx = metrics.widthPixels.coerceAtLeast(1)
-        val screenWidthDp = (screenWidthPx / density).roundToInt()
-
-        val scale = settings.scale.coerceIn(0.8f, 1.3f)
         val visibleNow = isEffectivelyVisible()
+        val interactiveExpanded = visibleNow && (currentExpanded || currentQuickReplyOpen)
+
         val topSpaceDp = settings.topOffsetDp.coerceAtLeast(0)
         val extraTopDp = if (settings.fillStatusBarGap) {
             maxOf(IslandBus.statusBarHeightDp.value, topSpaceDp)
         } else {
             topSpaceDp
         }
-
-        val cutoutPos = IslandBus.cutoutPosition.value
-        val cutoutW = IslandBus.cutoutWidthDp.value
-        val hasCenterCutout = settings.alignment == 1 &&
-            (cutoutPos == CutoutPosition.CENTER_PUNCH ||
-                cutoutPos == CutoutPosition.CENTER_PILL ||
-                cutoutPos == CutoutPosition.TOP_NOTCH) &&
-            cutoutW > 0
-
-        val windowWidthPx: Int
-        val windowHeightPx: Int
-        val windowGravity: Int
-        val windowXPx: Int
-
-        if (currentExpanded) {
-            val heightDp = if (currentQuickReplyOpen) extraTopDp + 364 else extraTopDp + 332
-            windowWidthPx = WindowManager.LayoutParams.MATCH_PARENT
-            windowHeightPx = (heightDp * density).toInt()
-            windowGravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            windowXPx = 0
-        } else {
-            val spec = CompactWindowMetrics.compute(
-                screenWidthDp = screenWidthDp,
-                tier = currentCompactTier,
-                alignment = settings.alignment,
-                horizontalOffsetDp = settings.horizontalOffsetDp,
-                hasSecondary = currentHasSecondary,
-                scale = scale,
-                pillHeightDp = settings.pillHeightDp,
-                hasCenterCutout = hasCenterCutout,
-                cutoutWidthDp = cutoutW,
-            )
-            val heightDp = topSpaceDp + (settings.pillHeightDp * scale + 10).toInt().coerceAtLeast(40)
-            windowWidthPx = spec.windowWidthPx(density, screenWidthPx)
-            windowHeightPx = (heightDp * density).toInt()
-            windowGravity = when (settings.alignment) {
-                0 -> Gravity.TOP or Gravity.START
-                2 -> Gravity.TOP or Gravity.END
-                else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            }
-            windowXPx = spec.windowOffsetXPx(density)
-        }
+        val fixedHeightPx = ((extraTopDp + 368) * density).roundToInt().coerceAtLeast(1)
 
         var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (currentExpanded || currentQuickReplyOpen) {
+        if (interactiveExpanded) {
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !currentQuickReplyOpen) {
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -523,19 +682,16 @@ class IslandOverlayController(
         if (!currentQuickReplyOpen || !visibleNow) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
-        if (!visibleNow) {
-            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
 
         return WindowManager.LayoutParams(
-            windowWidthPx,
-            windowHeightPx,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            fixedHeightPx,
             windowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = windowGravity
-            x = windowXPx
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
             y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
@@ -553,10 +709,79 @@ class IslandOverlayController(
         }
     }
 
+    /** Compact touch proxy window active strictly when collapsed & visible. */
+    private fun buildProxyLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
+        val metrics: DisplayMetrics = context.resources.displayMetrics
+        val density = metrics.density.coerceAtLeast(1f)
+        val screenWidthPx = metrics.widthPixels.coerceAtLeast(1)
+        val screenWidthDp = (screenWidthPx / density).roundToInt()
+
+        val scale = settings.scale.coerceIn(0.8f, 1.3f)
+        val topSpaceDp = settings.topOffsetDp.coerceAtLeast(0)
+        val proxyActive = isEffectivelyVisible() && !currentExpanded && !currentQuickReplyOpen
+
+        val cutoutPos = IslandBus.cutoutPosition.value
+        val cutoutW = IslandBus.cutoutWidthDp.value
+        val hasCenterCutout = settings.alignment == 1 &&
+            (cutoutPos == CutoutPosition.CENTER_PUNCH ||
+                cutoutPos == CutoutPosition.CENTER_PILL ||
+                cutoutPos == CutoutPosition.TOP_NOTCH) &&
+            cutoutW > 0
+
+        val spec = CompactWindowMetrics.compute(
+            screenWidthDp = screenWidthDp,
+            tier = currentCompactTier,
+            alignment = settings.alignment,
+            horizontalOffsetDp = settings.horizontalOffsetDp,
+            hasSecondary = currentHasSecondary,
+            scale = scale,
+            pillHeightDp = settings.pillHeightDp,
+            hasCenterCutout = hasCenterCutout,
+            cutoutWidthDp = cutoutW,
+        )
+
+        var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (!proxyActive) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+
+        val proxyGravity = when (settings.alignment) {
+            0 -> Gravity.TOP or Gravity.START
+            2 -> Gravity.TOP or Gravity.END
+            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
+
+        return WindowManager.LayoutParams(
+            spec.windowWidthPx(density, screenWidthPx),
+            ((settings.pillHeightDp * scale + 12f) * density).roundToInt().coerceAtLeast(1),
+            windowType,
+            flags,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = proxyGravity
+            x = spec.windowOffsetXPx(density)
+            y = ((topSpaceDp - 4).coerceAtLeast(0) * density).roundToInt()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                isFitInsetsIgnoringVisibility = true
+            }
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+    }
+
     private fun openAudioOutputSwitcher() {
         val candidates = listOf(
-            Intent(android.provider.Settings.Panel.ACTION_VOLUME),
-            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+            Intent(Settings.Panel.ACTION_VOLUME),
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
         )
         for (intent in candidates) {
             val ok = runCatching {
