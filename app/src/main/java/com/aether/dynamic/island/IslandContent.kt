@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -304,6 +305,7 @@ fun IslandCapsule(
     }
 
     val stiffnessScale = performanceProfile.springStiffnessScale
+    val reduceMotion = performanceProfile.isReduceMotion
     val shouldPulseGlow = performanceProfile.allowGlowPulse &&
         primary !is IslandItem.IdleItem &&
         settings.themeStyle != IslandThemeStyle.OBSIDIAN_OLED
@@ -341,12 +343,12 @@ fun IslandCapsule(
             expanded -> 38.dp
             else -> pillHeight / 2f
         },
-        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
+        animationSpec = islandTransitionSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
         label = "islandTopCornerRadius",
     )
     val bottomCornerRadius by animateDpAsState(
         targetValue = if (expanded) 38.dp else (pillHeight / 2f),
-        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
+        animationSpec = islandTransitionSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
         label = "islandBottomCornerRadius",
     )
     val safeTopCorner = topCornerRadius.coerceAtLeast(0.dp)
@@ -360,32 +362,46 @@ fun IslandCapsule(
 
     // 活動切換彈入（key 僅綁定 primary.id，收合展開時絕不觸發縮放抖動）
     val popScale = remember { Animatable(1f) }
-    LaunchedEffect(primary.id) {
+    LaunchedEffect(primary.id, reduceMotion) {
+        if (reduceMotion) {
+            popScale.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (!expanded && primary !is IslandItem.IdleItem) {
-            popScale.snapTo(0.88f)
+            popScale.snapTo(0.94f)
             popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale))
         }
     }
 
-    // 卡片收合後輕微液態彈性落定（透過 graphicsLayer 均勻縮放，絕不裁切膠囊內容）
+    // 卡片收合後輕微液態彈性落定（全物理彈簧，支援中斷與減少動畫設定）
     val collapseBounceX = remember { Animatable(1f) }
     val collapseBounceY = remember { Animatable(1f) }
     var wasExpandedBefore by remember { mutableStateOf(expanded) }
-    LaunchedEffect(expanded, settings.animationStyle) {
+    LaunchedEffect(expanded, settings.animationStyle, reduceMotion) {
+        if (reduceMotion) {
+            collapseBounceX.snapTo(1f)
+            collapseBounceY.snapTo(1f)
+            wasExpandedBefore = expanded
+            return@LaunchedEffect
+        }
         if (wasExpandedBefore && !expanded) {
-            delay(110L)
-            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.985f else 0.97f
-            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.025f
+            delay(95L)
+            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.986f else 0.972f
+            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.024f
+            val impulseSpec = spring<Float>(
+                dampingRatio = 0.88f,
+                stiffness = 900f * stiffnessScale,
+            )
             val reboundSpec = spring<Float>(
-                dampingRatio = 0.56f,
-                stiffness = 340f * stiffnessScale,
+                dampingRatio = 0.60f,
+                stiffness = 360f * stiffnessScale,
             )
             launch {
-                collapseBounceX.animateTo(dipX, animationSpec = tween(durationMillis = 70))
+                collapseBounceX.animateTo(dipX, animationSpec = impulseSpec)
                 collapseBounceX.animateTo(1f, animationSpec = reboundSpec)
             }
             launch {
-                collapseBounceY.animateTo(stretchY, animationSpec = tween(durationMillis = 70))
+                collapseBounceY.animateTo(stretchY, animationSpec = impulseSpec)
                 collapseBounceY.animateTo(1f, animationSpec = reboundSpec)
             }
         } else if (expanded) {
@@ -402,7 +418,7 @@ fun IslandCapsule(
     // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
     val splitFraction by animateFloatAsState(
         targetValue = if (showSecondary) 1f else 0f,
-        animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale),
+        animationSpec = if (reduceMotion) snap() else islandSpringSpec(settings.animationStyle, stiffnessScale),
         label = "splitFraction",
     )
     val splitGapDp = 9.dp
@@ -420,13 +436,20 @@ fun IslandCapsule(
     }
     val animatedDragX by animateFloatAsState(
         targetValue = dragX.coerceIn(-48f, 48f),
-        animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale),
+        animationSpec = if (reduceMotion) snap() else islandSpringSpec(settings.animationStyle, stiffnessScale),
         label = "dragOffsetX",
     )
     val animatedHorizontalOffsetPx by animateFloatAsState(
         targetValue = if (expanded) 0f else horizontalOffsetPx,
-        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
+        animationSpec = islandTransitionSpec(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
         label = "horizontalOffsetPx",
+    )
+    val capsuleInteraction = remember { MutableInteractionSource() }
+    val isCapsulePressed by capsuleInteraction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isCapsulePressed && !reduceMotion) 0.975f else 1f,
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.70f, stiffness = 580f * stiffnessScale),
+        label = "capsulePressScale",
     )
 
     val contentKey = "$expanded:${primary.id}:${quickReplyKey != null}"
@@ -465,8 +488,8 @@ fun IslandCapsule(
             Box(
                 modifier = Modifier
                     .graphicsLayer {
-                        scaleX = (1f + (popScale.value - 1f) * 0.85f) * collapseBounceX.value
-                        scaleY = (1f + (popScale.value - 1f) * 0.60f) * collapseBounceY.value
+                        scaleX = (1f + (popScale.value - 1f) * 0.85f) * collapseBounceX.value * pressScale
+                        scaleY = (1f + (popScale.value - 1f) * 0.60f) * collapseBounceY.value * pressScale
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
                     .shadow(
@@ -491,7 +514,7 @@ fun IslandCapsule(
                         shape = shape,
                     )
                     .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = capsuleInteraction,
                         indication = null,
                         onClick = {
                             performHaptic(false)
@@ -626,10 +649,11 @@ fun IslandCapsule(
                 Box(
                     contentAlignment = Alignment.TopCenter,
                     modifier = Modifier.animateContentSize(
-                        animationSpec = islandMorphSpringSpec<IntSize>(
+                        animationSpec = islandTransitionSpec<IntSize>(
                             settings.animationStyle,
                             expanding = expanded,
                             stiffnessScale = stiffnessScale,
+                            reduceMotion = reduceMotion,
                         ),
                         alignment = Alignment.TopCenter,
                     ),
@@ -640,6 +664,7 @@ fun IslandCapsule(
                     expanding = expanded,
                     allowBlur = performanceProfile.allowBlur,
                     stiffnessScale = stiffnessScale,
+                    reduceMotion = reduceMotion,
                     modifier = if (expanded) {
                         Modifier
                             .fillMaxWidth()

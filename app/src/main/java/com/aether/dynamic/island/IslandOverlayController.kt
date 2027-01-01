@@ -265,7 +265,33 @@ class IslandOverlayController(
             setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
             setContent {
                 val settings by IslandBus.settings.collectAsState()
-                AetherDynamicTheme(themeMode = settings.appThemeMode) {
+                val powerSaveActive by IslandBus.powerSaveActive.collectAsState()
+                val displayRefreshRateHz by IslandBus.displayRefreshRateHz.collectAsState()
+                val isScreenInteractive by IslandBus.isScreenInteractive.collectAsState()
+                val isLowRamDevice = remember(context) { DevicePerformanceProfile.isLowRam(context) }
+                val isReduceMotion = remember(isScreenInteractive) {
+                    DevicePerformanceProfile.readReduceMotion(context)
+                }
+                val performanceProfile = remember(
+                    settings.renderQualityMode,
+                    displayRefreshRateHz,
+                    isLowRamDevice,
+                    powerSaveActive,
+                    isReduceMotion,
+                ) {
+                    DevicePerformanceProfile.resolve(
+                        mode = settings.renderQualityMode,
+                        refreshRateHz = displayRefreshRateHz,
+                        isLowRamDevice = isLowRamDevice,
+                        isPowerSaveMode = powerSaveActive,
+                        sdkInt = Build.VERSION.SDK_INT,
+                        isReduceMotion = isReduceMotion,
+                    )
+                }
+                AetherDynamicTheme(
+                    themeMode = settings.appThemeMode,
+                    performanceProfile = performanceProfile,
+                ) {
                     val strings = remember(settings.language) { Strings.of(settings.language) }
                     val media by IslandBus.media.collectAsState()
                     val notifications by IslandBus.notifications.collectAsState()
@@ -279,30 +305,12 @@ class IslandOverlayController(
                     val quickReplyKey by IslandBus.quickReplyKey.collectAsState()
                     val isLocked by IslandBus.isKeyguardLocked.collectAsState()
                     val isLandscape by IslandBus.isLandscape.collectAsState()
-                    val isScreenInteractive by IslandBus.isScreenInteractive.collectAsState()
                     val statusBarHeightDp by IslandBus.statusBarHeightDp.collectAsState()
                     val cutoutBottomDp by IslandBus.cutoutBottomDp.collectAsState()
                     val cutoutWidthDp by IslandBus.cutoutWidthDp.collectAsState()
                     val cutoutPosition by IslandBus.cutoutPosition.collectAsState()
                     val foregroundGameActive by IslandBus.foregroundGameActive.collectAsState()
                     val manualGameModeActive by IslandBus.manualGameModeActive.collectAsState()
-                    val powerSaveActive by IslandBus.powerSaveActive.collectAsState()
-                    val displayRefreshRateHz by IslandBus.displayRefreshRateHz.collectAsState()
-                    val isLowRamDevice = remember(context) { DevicePerformanceProfile.isLowRam(context) }
-                    val performanceProfile = remember(
-                        settings.renderQualityMode,
-                        displayRefreshRateHz,
-                        isLowRamDevice,
-                        powerSaveActive,
-                    ) {
-                        DevicePerformanceProfile.resolve(
-                            mode = settings.renderQualityMode,
-                            refreshRateHz = displayRefreshRateHz,
-                            isLowRamDevice = isLowRamDevice,
-                            isPowerSaveMode = powerSaveActive,
-                            sdkInt = Build.VERSION.SDK_INT,
-                        )
-                    }
                     val proxyDragX by proxyDragXFlow.collectAsState()
                     val deviceHasFlashlight = remember(context) { IslandService.hasFlashlight(context) }
                     val now by nowMillisFlow.collectAsState()

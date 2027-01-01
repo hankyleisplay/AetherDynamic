@@ -5,7 +5,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -667,8 +669,21 @@ fun PulsingLiveDot(
     }
 }
 
+/** Reduce-motion-aware helper returning `snap()` when motion is disabled or the tuned spring otherwise. */
+fun <T> islandTransitionSpec(
+    style: AnimationStyle,
+    expanding: Boolean,
+    stiffnessScale: Float = 1f,
+    reduceMotion: Boolean = false,
+): androidx.compose.animation.core.FiniteAnimationSpec<T> = if (reduceMotion) {
+    snap()
+} else {
+    islandMorphSpringSpec(style, expanding = expanding, stiffnessScale = stiffnessScale)
+}
+
 /**
- * 柔焦切換容器：展開時伴隨微幅縮放、淡入與 API 31+ 柔焦清晰化；收合時採俐落 bezier 淡入且零模糊殘影。
+ * 柔焦切換容器：支援中斷重新定向與系統減少動畫模式。
+ * 展開與收合皆使用自然物理彈簧，快速連點時由當前進度平滑銜接，不強制歸零閃爍。
  */
 @Composable
 fun IslandContentTransition(
@@ -678,27 +693,31 @@ fun IslandContentTransition(
     expanding: Boolean = true,
     allowBlur: Boolean = true,
     stiffnessScale: Float = 1f,
+    reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(1f) }
-    LaunchedEffect(contentKey) {
-        progress.snapTo(0f)
-        if (expanding) {
-            progress.animateTo(
-                1f,
-                animationSpec = islandMorphSpringSpec(
-                    animationStyle,
-                    expanding = true,
-                    stiffnessScale = stiffnessScale,
-                ),
-            )
-        } else {
-            progress.animateTo(1f, animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
+    LaunchedEffect(contentKey, reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
         }
+        // Only dip to 0 when the previous transition already settled — retarget cleanly mid-flight
+        if (progress.value >= 0.85f) {
+            progress.snapTo(0f)
+        }
+        progress.animateTo(
+            1f,
+            animationSpec = islandMorphSpringSpec(
+                animationStyle,
+                expanding = expanding,
+                stiffnessScale = stiffnessScale,
+            ),
+        )
     }
     val p = progress.value.coerceIn(0f, 1.0f)
-    val blurDp = if (allowBlur && expanding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        ((1f - p) * 4.0f).dp
+    val blurDp = if (!reduceMotion && allowBlur && expanding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ((1f - p) * 3.6f).dp
     } else {
         0.dp
     }
@@ -801,20 +820,22 @@ fun IslandLiquidGlassOverlay(
                 ),
                 size = Size(w, sheenHeight.coerceAtLeast(1f)),
             )
-            // Fine top catchlight streak
+            // Fine top catchlight streak with subtle optical edge cool tint
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = topSpecularAlpha * 0.72f),
+                        Color(0xFFD9F3FF).copy(alpha = topSpecularAlpha * 0.56f),
+                        Color.White.copy(alpha = topSpecularAlpha * 0.78f),
+                        Color(0xFFD9F3FF).copy(alpha = topSpecularAlpha * 0.52f),
                         Color.Transparent,
                     ),
-                    startX = w * 0.12f,
-                    endX = w * 0.88f,
+                    startX = w * 0.10f,
+                    endX = w * 0.90f,
                 ),
-                start = Offset(w * 0.12f, 1.dp.toPx()),
-                end = Offset(w * 0.88f, 1.dp.toPx()),
-                strokeWidth = 0.9.dp.toPx(),
+                start = Offset(w * 0.10f, 1.dp.toPx()),
+                end = Offset(w * 0.90f, 1.dp.toPx()),
+                strokeWidth = 0.95.dp.toPx(),
                 cap = StrokeCap.Round,
             )
         }

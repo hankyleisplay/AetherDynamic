@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -410,7 +411,7 @@ fun LiquidGlassSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffsetX)
+                .offset { IntOffset(thumbOffsetX.roundToPx(), 0) }
                 .size(width = thumbWidth, height = 23.dp)
                 .shadow(
                     elevation = 4.dp,

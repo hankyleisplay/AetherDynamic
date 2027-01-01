@@ -50,6 +50,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -529,7 +530,7 @@ private fun HomeTab(
     val allTotal = permChecks.size
 
     val scrollState = rememberScrollState()
-    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    val lightShift by remember(scrollState) { derivedStateOf { (scrollState.value / 420f).coerceIn(0f, 3f) } }
 
     val quickTimerCard: @Composable () -> Unit = {
         GlassCard(title = strings.quickTimerTitle) {
@@ -1114,7 +1115,7 @@ private fun AppsTab(
 
     val layout = AetherGlassTheme.layout
     val scrollState = rememberScrollState()
-    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    val lightShift by remember(scrollState) { derivedStateOf { (scrollState.value / 420f).coerceIn(0f, 3f) } }
     CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
@@ -1254,7 +1255,7 @@ private fun AppearanceTab(
     val palette = AetherGlassTheme.palette
     val layout = AetherGlassTheme.layout
     val scrollState = rememberScrollState()
-    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    val lightShift by remember(scrollState) { derivedStateOf { (scrollState.value / 420f).coerceIn(0f, 3f) } }
     var detectedProfile by remember { mutableStateOf<DeviceCutoutProfile?>(null) }
     LaunchedEffect(Unit) {
         hostView.post {
@@ -1497,7 +1498,7 @@ private fun BehaviorTab(
 ) {
     val layout = AetherGlassTheme.layout
     val scrollState = rememberScrollState()
-    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    val lightShift by remember(scrollState) { derivedStateOf { (scrollState.value / 420f).coerceIn(0f, 3f) } }
     CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(

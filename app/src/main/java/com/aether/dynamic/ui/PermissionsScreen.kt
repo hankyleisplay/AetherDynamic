@@ -23,6 +23,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +57,7 @@ fun PermissionsScreen(
     val context = LocalContext.current
     val palette = AetherGlassTheme.palette
     val scrollState = rememberScrollState()
-    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    val lightShift by remember(scrollState) { derivedStateOf { (scrollState.value / 420f).coerceIn(0f, 3f) } }
 
     val grantedList = buildList {
         add(overlayGranted)
