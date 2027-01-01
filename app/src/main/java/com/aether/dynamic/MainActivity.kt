@@ -909,7 +909,7 @@ private fun buildDemoDisplayState(
             packageName = "com.android.chrome",
             appLabel = "Chrome",
             kind = ActivityKind.DOWNLOAD,
-            title = "AetherDynamic-v0.2.8.apk",
+            title = "AetherDynamic-v0.2.9.apk",
             text = strings.demoDlText,
             accentColor = 0xFF22D3EE.toInt(),
             isOngoing = true,

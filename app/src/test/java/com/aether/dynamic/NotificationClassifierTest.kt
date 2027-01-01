@@ -1,6 +1,8 @@
 package com.aether.dynamic
 
 import com.aether.dynamic.island.ActivityKind
+import com.aether.dynamic.island.IslandBus
+import com.aether.dynamic.island.NotificationActivity
 import com.aether.dynamic.notify.NotificationClassifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -196,5 +198,126 @@ class NotificationClassifierTest {
                 progressIndeterminate = false,
             )
         )
+    }
+
+    @Test
+    fun waveletOngoingNotificationsArePreservedAndNotDroppedAsNoiseOrMedia() {
+        // Third-party background text must NOT be dropped as OS noise
+        assertFalse(
+            NotificationClassifier.isNoiseNotification(
+                packageName = "com.pittvandewitt.wavelet",
+                template = null,
+                isGroupSummary = false,
+                isOngoing = true,
+                title = "Wavelet",
+                text = "正在背景執行",
+                subText = "",
+                hasProgress = false,
+                usesChronometer = false,
+            )
+        )
+        assertFalse(
+            NotificationClassifier.isNoiseNotification(
+                packageName = "com.pittvandewitt.wavelet",
+                template = null,
+                isGroupSummary = false,
+                isOngoing = true,
+                title = "Wavelet",
+                text = "Wavelet is running in the background",
+                subText = "",
+                hasProgress = false,
+                usesChronometer = false,
+            )
+        )
+        // Minimal blank ongoing notification with contentIntent must still pass
+        assertFalse(
+            NotificationClassifier.isNoiseNotification(
+                packageName = "com.pittvandewitt.wavelet",
+                template = null,
+                isGroupSummary = false,
+                isOngoing = true,
+                title = "",
+                text = "",
+                subText = "",
+                hasProgress = false,
+                usesChronometer = false,
+                hasContentIntent = true,
+            )
+        )
+        // System package "running in the background" must still be filtered out
+        assertTrue(
+            NotificationClassifier.isNoiseNotification(
+                packageName = "android",
+                template = null,
+                isGroupSummary = false,
+                isOngoing = true,
+                title = "App 正在背景執行",
+                text = "",
+                subText = "",
+                hasProgress = false,
+                usesChronometer = false,
+            )
+        )
+        // CATEGORY_TRANSPORT without MediaSession becomes LIVE_ONGOING instead of dropped MEDIA
+        assertEquals(
+            ActivityKind.LIVE_ONGOING,
+            NotificationClassifier.classifyKind(
+                packageName = "com.pittvandewitt.wavelet",
+                category = "transport",
+                title = "Wavelet",
+                text = "Spotify",
+                isOngoing = true,
+                usesChronometer = false,
+                progressMax = 0,
+                progressIndeterminate = false,
+                hasMediaSession = false,
+            )
+        )
+        assertEquals(
+            ActivityKind.MEDIA,
+            NotificationClassifier.classifyKind(
+                packageName = "com.spotify.music",
+                category = "transport",
+                title = "Track",
+                text = "Artist",
+                isOngoing = true,
+                usesChronometer = false,
+                progressMax = 0,
+                progressIndeterminate = false,
+                hasMediaSession = true,
+            )
+        )
+    }
+
+    @Test
+    fun trimNotificationsProtectsOldOngoingWaveletFromRegularAlertEviction() {
+        val wavelet = NotificationActivity(
+            key = "wavelet:1",
+            packageName = "com.pittvandewitt.wavelet",
+            appLabel = "Wavelet",
+            kind = ActivityKind.LIVE_ONGOING,
+            title = "Wavelet",
+            text = "Spotify",
+            isOngoing = true,
+            postedAtMillis = 1_000L,
+            contentIntent = null,
+        )
+        val regularList = (1..20).map { i ->
+            NotificationActivity(
+                key = "chat:$i",
+                packageName = "jp.naver.line.android",
+                appLabel = "LINE",
+                kind = ActivityKind.NOTIFICATION,
+                title = "Msg $i",
+                text = "Body $i",
+                isOngoing = false,
+                postedAtMillis = 2_000L + i * 1_000L,
+                contentIntent = null,
+            )
+        }
+        val trimmed = IslandBus.trimNotifications(listOf(wavelet) + regularList, maxTotal = 12, reservedOngoing = 6)
+        assertEquals(12, trimmed.size)
+        assertTrue("Expected Wavelet ongoing notification to survive trimming", trimmed.any { it.key == "wavelet:1" })
+        assertTrue("Expected newest regular notification to survive trimming", trimmed.any { it.key == "chat:20" })
     }
 }

@@ -101,6 +101,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -2105,16 +2106,17 @@ private fun MediaFlankActionButton(
         }
         val bmp = action.icon?.takeIf { !it.isRecycled }
         when {
-            vector != null -> Icon(
-                imageVector = vector,
-                contentDescription = cd,
-                tint = tint,
-                modifier = Modifier.size(iconSize),
-            )
             bmp != null -> Image(
                 painter = BitmapPainter(bmp.asImageBitmap()),
                 contentDescription = cd,
                 contentScale = ContentScale.Fit,
+                colorFilter = if (action.iconIsColorized) null else ColorFilter.tint(tint),
+                modifier = Modifier.size(iconSize),
+            )
+            vector != null -> Icon(
+                imageVector = vector,
+                contentDescription = cd,
+                tint = tint,
                 modifier = Modifier.size(iconSize),
             )
             else -> Icon(
@@ -2122,6 +2124,16 @@ private fun MediaFlankActionButton(
                 contentDescription = cd,
                 tint = tint,
                 modifier = Modifier.size(iconSize),
+            )
+        }
+        if (bmp == null && active && (action.kind == MediaCustomActionKind.SHUFFLE || action.kind == MediaCustomActionKind.REPEAT)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp)
+                    .size(3.5.dp)
+                    .clip(CircleShape)
+                    .background(tint)
             )
         }
     }

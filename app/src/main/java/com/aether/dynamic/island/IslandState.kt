@@ -299,6 +299,8 @@ data class MediaCustomActionItem(
     val kind: MediaCustomActionKind = MediaCustomActionKind.OTHER,
     val isActive: Boolean = false,
     val rawAction: android.media.session.PlaybackState.CustomAction? = null,
+    val iconResId: Int = 0,
+    val iconIsColorized: Boolean = false,
 )
 
 /** 播放中媒體狀態（由 MediaWatcher 更新） */
@@ -414,7 +416,7 @@ data class TimerState(
  * 避免互相持有 Context 參照。
  */
 object IslandBus {
-    private const val MAX_NOTIFICATIONS = 12
+    private const val MAX_NOTIFICATIONS = 24
 
     private val _settings = MutableStateFlow(IslandSettings())
     val settings: StateFlow<IslandSettings> = _settings.asStateFlow()
@@ -492,15 +494,43 @@ object IslandBus {
         _media.value = state
     }
 
+    /**
+     * Retains ongoing/live notifications ahead of high-volume regular alerts so persistent
+     * services (e.g., equalizer, timer, download) are not evicted by incoming chat messages.
+     */
+    fun trimNotifications(
+        items: List<NotificationActivity>,
+        maxTotal: Int = MAX_NOTIFICATIONS,
+        reservedOngoing: Int = 12,
+    ): List<NotificationActivity> {
+        if (items.size <= maxTotal) {
+            return items.sortedByDescending { it.postedAtMillis }
+        }
+        val (ongoingAll, regularAll) = items.partition {
+            it.isOngoing || it.kind != ActivityKind.NOTIFICATION
+        }
+        val ongoingSorted = ongoingAll.sortedByDescending { it.postedAtMillis }
+        val regularSorted = regularAll.sortedByDescending { it.postedAtMillis }
+
+        val keptOngoing = ongoingSorted.take(reservedOngoing.coerceIn(0, maxTotal))
+        val remainingSlots = (maxTotal - keptOngoing.size).coerceAtLeast(0)
+        val keptRegular = regularSorted.take(remainingSlots)
+        val leftoverSlots = (remainingSlots - keptRegular.size).coerceAtLeast(0)
+        val extraOngoing = if (leftoverSlots > 0) {
+            ongoingSorted.drop(keptOngoing.size).take(leftoverSlots)
+        } else {
+            emptyList()
+        }
+        return (keptOngoing + keptRegular + extraOngoing).sortedByDescending { it.postedAtMillis }
+    }
+
     fun upsertNotification(activity: NotificationActivity) {
         val now = System.currentTimeMillis()
         _notifications.update { current ->
             val existing = current.firstOrNull { it.key == activity.key }
             val stabilized = com.aether.dynamic.notify.TimerClockStabilizer.stabilize(existing, activity, now)
             val filtered = current.filterNot { it.key == activity.key }
-            (listOf(stabilized) + filtered)
-                .sortedByDescending { it.postedAtMillis }
-                .take(MAX_NOTIFICATIONS)
+            trimNotifications(listOf(stabilized) + filtered)
         }
         // 新通知到達時若原本手動收合過同一 key，允許再次彈出
         if (_manualCollapsedAutoKey.value == activity.key && activity.autoExpandUntilMillis > now) {
@@ -522,16 +552,14 @@ object IslandBus {
         val now = System.currentTimeMillis()
         _notifications.update { current ->
             val existingByKey = current.associateBy { it.key }
-            activities
-                .map { incoming ->
-                    com.aether.dynamic.notify.TimerClockStabilizer.stabilize(
-                        existingByKey[incoming.key],
-                        incoming,
-                        now,
-                    )
-                }
-                .sortedByDescending { it.postedAtMillis }
-                .take(MAX_NOTIFICATIONS)
+            val stabilized = activities.map { incoming ->
+                com.aether.dynamic.notify.TimerClockStabilizer.stabilize(
+                    existingByKey[incoming.key],
+                    incoming,
+                    now,
+                )
+            }
+            trimNotifications(stabilized)
         }
     }
 

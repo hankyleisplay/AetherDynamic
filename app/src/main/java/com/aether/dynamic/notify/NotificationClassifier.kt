@@ -31,12 +31,17 @@ object NotificationClassifier {
         "com.android.providers.settings",
     )
 
-    private val NOISE_TITLE_KEYWORDS = listOf(
+    private val SYSTEM_ONLY_NOISE_KEYWORDS = listOf(
         "正在背景執行",
         "running in the background",
         "is using battery",
         "displaying over other apps",
         "在其他應用程式上層顯示",
+        "開發人員選項",
+        "android 系統",
+    )
+
+    private val GLOBAL_OS_NOISE_KEYWORDS = listOf(
         "選擇輸入法",
         "choose input method",
         "select keyboard",
@@ -44,8 +49,6 @@ object NotificationClassifier {
         "usb debugging",
         "充電中 via usb",
         "charging this device via usb",
-        "開發人員選項",
-        "android 系統",
     )
 
     private val NAVIGATION_KEYWORDS = listOf(
@@ -143,23 +146,30 @@ object NotificationClassifier {
         usesChronometer: Boolean,
         shortCriticalText: String = "",
         hasRemoteViews: Boolean = false,
+        hasActions: Boolean = false,
+        hasContentIntent: Boolean = false,
     ): Boolean {
         if (isGroupSummary) return true
         // 媒體播放交由 MediaWatcher 專責讀取 MediaSession，避免出現兩張卡
         if (template != null && template in MEDIA_TEMPLATES) return true
+        val isSystemNoisePkg = packageName in SYSTEM_NOISE_PACKAGES
         val hasContent = title.isNotBlank() || text.isNotBlank() || subText.isNotBlank() ||
             shortCriticalText.isNotBlank() || hasProgress || usesChronometer ||
-            (hasRemoteViews && isClockOrTimerPackage(packageName))
+            (hasRemoteViews && isClockOrTimerPackage(packageName)) ||
+            (isOngoing && !isSystemNoisePkg && (hasRemoteViews || hasActions || hasContentIntent))
         if (!hasContent) return true
 
         val combined = "$title $text $subText $shortCriticalText".lowercase()
-        if (isOngoing && packageName in SYSTEM_NOISE_PACKAGES) {
+        if (isOngoing && isSystemNoisePkg) {
             // 保留系統中真正有意義的錄影 / 計時 / 進度通知，濾掉輸入法與 USB 雜訊
             if (!hasProgress && !usesChronometer && RECORDING_KEYWORDS.none { combined.contains(it) }) {
                 return true
             }
         }
-        if (isOngoing && NOISE_TITLE_KEYWORDS.any { combined.contains(it) }) {
+        if (isOngoing && isSystemNoisePkg && SYSTEM_ONLY_NOISE_KEYWORDS.any { combined.contains(it) }) {
+            return true
+        }
+        if (isOngoing && GLOBAL_OS_NOISE_KEYWORDS.any { combined.contains(it) }) {
             return true
         }
         return false
@@ -176,6 +186,7 @@ object NotificationClassifier {
         progressMax: Int,
         progressIndeterminate: Boolean,
         shortCriticalText: String = "",
+        hasMediaSession: Boolean = false,
     ): ActivityKind {
         val cat = category?.lowercase().orEmpty()
         val pkg = packageName.lowercase()
@@ -214,7 +225,7 @@ object NotificationClassifier {
         ) {
             return ActivityKind.DOWNLOAD
         }
-        if (cat == CATEGORY_TRANSPORT) {
+        if (cat == CATEGORY_TRANSPORT && hasMediaSession) {
             return ActivityKind.MEDIA
         }
         return if (isOngoing) ActivityKind.LIVE_ONGOING else ActivityKind.NOTIFICATION

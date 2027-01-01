@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.9
+
+- Spotify 隨機播放／智慧隨機／收藏 1:1 連動（`MediaWatcher` / `AudioOutputResolver` / `IslandContent` / `BitmapUtils`）：修正指令式按鈕反向狀態判斷（含三段式智慧隨機循環）、新增 `extras` / 圖示資源名稱 / 彩色像素優先序、優先繪製播放器原生圖示（彩色保留原色、單色自動著色），並加入 `onExtrasChanged` / `onQueueChanged`、展開即刷新與 `120/350/750ms` 多段同步回查。
+- 修復 Wavelet 等第三方常駐前景服務通知無法顯示（`NotificationClassifier` / `DynamicNotificationListener` / `IslandBus` / `IslandAccessibilityService`）：背景執行雜訊過濾限縮僅套用系統套件、`CATEGORY_TRANSPORT` 僅於含 `EXTRA_MEDIA_SESSION` 時歸類為 `MEDIA`、支援極簡／`tickerText`／`FLAG_FOREGROUND_SERVICE` 熄屏常駐通知、提高通知保留上限至 `24` 並優先保護常駐活動避免被大量訊息擠掉，以及無障礙掛載完成後主動同步現有通知。
+- 擴充 `AudioOutputResolverTest` 與 `NotificationClassifierTest` 回歸測試，並提供中英文雙語 Release Notes。
+
 ## v0.2.8
 
 - 雙視窗零縮放懸浮架構（`IslandOverlayController`）：顯示層永久維持 `MATCH_PARENT` 寬度與固定高度，收合時設為 `FLAG_NOT_TOUCHABLE` 並由透明原生 `CollapsedTouchProxyView`（依 `CompactWindowMetrics` 精算範圍）承接點擊、長按、衛星氣泡與拖曳手勢，徹底消除收合展開向左抖動並完整放行螢幕頂端左右系統手勢。

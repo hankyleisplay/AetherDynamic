@@ -161,6 +161,54 @@ object BitmapUtils {
         }
         return (0xFF shl 24) or (argb and 0x00FFFFFF)
     }
+
+    /**
+     * Returns true when a custom action icon contains meaningful chromatic color
+     * (e.g. player-native active green highlight) rather than monochrome white/black/gray.
+     */
+    fun isColorizedIcon(pixels: IntArray): Boolean {
+        if (pixels.isEmpty()) return false
+        var visibleCount = 0
+        var colorfulCount = 0
+        for (argb in pixels) {
+            val alpha = (argb ushr 24) and 0xFF
+            if (alpha < 100) continue
+            visibleCount++
+            val r = ((argb ushr 16) and 0xFF) / 255f
+            val g = ((argb ushr 8) and 0xFF) / 255f
+            val b = (argb and 0xFF) / 255f
+            val cMax = max(r, max(g, b))
+            val cMin = min(r, min(g, b))
+            val sat = if (cMax == 0f) 0f else (cMax - cMin) / cMax
+            if (sat >= 0.28f && cMax >= 0.22f) {
+                colorfulCount++
+            }
+        }
+        return visibleCount > 0 && colorfulCount * 100 >= visibleCount * 3
+    }
+
+    fun isColorizedBitmap(bitmap: Bitmap?): Boolean {
+        if (bitmap == null || bitmap.isRecycled) return false
+        return runCatching {
+            val sample = scaleDown(bitmap, 32) ?: return@runCatching false
+            val software = if (sample.config == Bitmap.Config.HARDWARE) {
+                sample.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching false
+            } else {
+                sample
+            }
+            val pixels = IntArray(software.width * software.height)
+            software.getPixels(
+                pixels,
+                0,
+                software.width,
+                0,
+                0,
+                software.width,
+                software.height,
+            )
+            isColorizedIcon(pixels)
+        }.getOrDefault(false)
+    }
 }
 
 /**

@@ -105,17 +105,20 @@ class DynamicNotificationListener : NotificationListenerService() {
             return@runCatching null
         }
 
-        // 隱私與螢幕狀態檢查：熄屏不顯示；秘密通知永遠跳過；鎖屏依使用者設定決定
+        // 隱私與螢幕狀態檢查：熄屏時略過一般彈出通知，但保留持續性前景服務（例如 EQ、計時、下載）；秘密通知永遠跳過
+        val isOngoing = (notification.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE)) != 0
         val isInteractive = getSystemService(PowerManager::class.java)?.isInteractive == true
         val isLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (!isInteractive) return@runCatching null
+        if (!isInteractive && !isOngoing) return@runCatching null
         if (isLocked && !settings.showOnLockscreen) return@runCatching null
         if (notification.visibility == Notification.VISIBILITY_SECRET) return@runCatching null
 
         val extras = notification.extras ?: Bundle.EMPTY
         val template = extras.getString(Notification.EXTRA_TEMPLATE)
         val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val hasMediaSession = extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        val hasActions = !notification.actions.isNullOrEmpty()
+        val hasContentIntent = notification.contentIntent != null
 
         val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
         val progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
@@ -130,7 +133,8 @@ class DynamicNotificationListener : NotificationListenerService() {
             notification.bigContentView != null ||
             notification.headsUpContentView != null
 
-        val (rawTitle, rawText, subText, messageAvatar) = extractRichContent(extras)
+        val tickerText = notification.tickerText?.toString().orEmpty()
+        val (rawTitle, rawText, subText, messageAvatar) = extractRichContent(extras, tickerText)
         val isClockLike = NotificationClassifier.isClockOrTimerPackage(packageName) ||
             notification.category == Notification.CATEGORY_ALARM ||
             notification.category == "stopwatch"
@@ -170,6 +174,8 @@ class DynamicNotificationListener : NotificationListenerService() {
                 usesChronometer = effectiveUsesChronometer,
                 shortCriticalText = shortCriticalText,
                 hasRemoteViews = hasRemoteViews,
+                hasActions = hasActions,
+                hasContentIntent = hasContentIntent,
             )
         ) {
             return@runCatching null
@@ -190,6 +196,7 @@ class DynamicNotificationListener : NotificationListenerService() {
             progressMax = progressMax,
             progressIndeterminate = progressIndeterminate,
             shortCriticalText = shortCriticalText,
+            hasMediaSession = hasMediaSession,
         )
 
         // 過濾使用者已關閉的分類
@@ -461,19 +468,27 @@ class DynamicNotificationListener : NotificationListenerService() {
         val avatar: Bitmap?,
     )
 
-    private fun extractRichContent(extras: Bundle): RichTextResult {
+    private fun extractRichContent(extras: Bundle, tickerText: String = ""): RichTextResult {
         val baseTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val bigTitle = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
         val baseText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString().orEmpty()
+        val summaryText = extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
+        val fallbackSub = subText.ifBlank { infoText.ifBlank { summaryText } }
+        val fallbackBody = bigText.ifBlank {
+            baseText.ifBlank {
+                summaryText.ifBlank { infoText.ifBlank { tickerText } }
+            }
+        }
 
         // 1) 優先解析 MessagingStyle（LINE、WhatsApp、Telegram、IG、簡訊等）
         val messaging = extractMessagingStyle(extras)
         if (messaging != null) {
             return messaging.copy(
                 title = messaging.title.ifBlank { bigTitle.ifBlank { baseTitle } },
-                subText = subText,
+                subText = fallbackSub,
             )
         }
 
@@ -488,17 +503,17 @@ class DynamicNotificationListener : NotificationListenerService() {
                 return RichTextResult(
                     title = bigTitle.ifBlank { baseTitle },
                     text = latest,
-                    subText = subText,
+                    subText = fallbackSub,
                     avatar = null,
                 )
             }
         }
 
-        // 3) 一般 / BigTextStyle
+        // 3) 一般 / BigTextStyle / info / summary / ticker fallback
         return RichTextResult(
             title = bigTitle.ifBlank { baseTitle },
-            text = bigText.ifBlank { baseText },
-            subText = subText,
+            text = fallbackBody,
+            subText = fallbackSub,
             avatar = null,
         )
     }

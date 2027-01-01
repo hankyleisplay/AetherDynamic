@@ -337,6 +337,12 @@ class IslandOverlayController(
                         applyLayout(settings)
                     }
 
+                    LaunchedEffect(effectiveExpanded) {
+                        if (effectiveExpanded) {
+                            mediaProvider()?.refreshNow()
+                        }
+                    }
+
                     val horizontalOffsetPx = settings.horizontalOffsetDp * context.resources.displayMetrics.density
                     val animatedTopOffset by animateDpAsState(
                         targetValue = if (effectiveExpanded && settings.fillStatusBarGap) 0.dp else settings.topOffsetDp.dp,

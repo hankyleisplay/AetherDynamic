@@ -119,6 +119,7 @@ class IslandAccessibilityService :
             // 通知主服務更新並讓出一般懸浮窗，避免重複兩層膠囊
             IslandService.onAccessibilityChanged()
             IslandService.startIfEnabled(this)
+            runCatching { com.aether.dynamic.notify.DynamicNotificationListener.syncActiveNotifications() }
         }
     }
 
