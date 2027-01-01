@@ -15,8 +15,8 @@ android {
         applicationId = "com.aether.dynamic"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.3.0"
+        versionCode = 16
+        versionName = "0.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

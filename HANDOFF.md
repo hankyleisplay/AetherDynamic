@@ -1,8 +1,8 @@
 # HANDOFF — AetherDynamic Next Generation UI Refinement
 
 - **Branch**: `feat/next-gen-ui-refinement` (branched from `main` at `7b84e21`, `v0.3.0` / `versionCode = 15`)
-- **Status**: All P0–P6 code changes, unit tests, Lint fixes, APK build, and preview renders completed locally. **NOT pushed and NOT merged to `main`.**
-- **Constraints honored**: Zero new Gradle dependencies, zero WebView, no `versionCode`/`versionName` changes, no signing/Secrets/manifest/LICENSE edits, brand-neutral wording throughout.
+- **Status**: Merged fast-forward into `main` and released as **`v0.3.1` (`versionCode = 16`)**. All P0–P6 code changes, unit tests, Lint fixes, debug APK build, and preview renders are included.
+- **Constraints honored**: Zero new Gradle dependencies, zero WebView, no signing/Secrets/manifest/LICENSE edits, brand-neutral wording throughout.
 
 ## 1. Completed Deliverables (P0–P5)
 
@@ -77,5 +77,5 @@ Headless Chrome layout renders saved under `docs/assets/` (clearly labeled **UI 
 
 1. `f5c4d99` — `feat(design): add Aether Design System, AdaptiveLayout, and Liquid Glass rendering engine`
 2. `3b76332` — `feat(ui): redesign Dashboard, dedicated Permissions screen, and adaptive tablet/phone layouts`
-3. Commit #3 — `feat(island): refine Dynamic Island spring physics, reduce-motion support, and fix Compose Lint warnings`
-4. Commit #4 — `test & docs: add AdaptiveLayout/LiquidGlass tests, Tab A9+ UI previews, and HANDOFF.md`
+3. `b380da1` — `feat(island): refine Dynamic Island spring physics, reduce-motion support, and fix Compose Lint warnings`
+4. `257a9b8` — `test & docs: add AdaptiveLayout/LiquidGlass tests, Tab A9+ UI previews, and HANDOFF.md`
