@@ -1,94 +1,84 @@
-# HANDOFF — AetherDynamic Liquid Glass 2.0 & Stability Update
+# HANDOFF — AetherDynamic Liquid Glass 2.1 Final Polish
 
-- **Branch**: `feat/liquid-glass-2-and-rotation-fix` (branched from `main` at `f9f2670`, `v0.3.1` / `versionCode = 16`)
-- **Status**: **PR #4 merged into `main` (`022e5d4`)** and releasing **`v0.4.0` (`versionCode = 17`)**. All `main` CI jobs (Unit Tests, Signed Release APK, Android 15 Emulator Smoke Test) passed (`53134838176`).
-- **Constraints honored**: Zero new Gradle dependencies, zero WebView, zero signing/Secrets/manifest/LICENSE edits, zero unauthorized cross-app screen capture, brand-neutral UI/docs/comments.
+- **Branch**: `feat/liquid-glass-2-1-polish` (branched from `main` at `a24eac7`, `v0.4.0` / `versionCode = 17`)
+- **Status**: **Ready for Pull Request review** (do NOT push or merge directly to `main` without confirmation).
+- **Prior release**: PR #4 merged (`022e5d4`) and `v0.4.0` published with passing CI (`53135928315`).
+- **Constraints honored**: Zero signing/Secrets/manifest/LICENSE edits, zero WebView, zero ads/paywalls/tracking, zero unauthorized cross-app screen capture, brand-neutral UI/docs/comments, zero drawn substitute brand icons.
 
-## 1. P0 — Critical Rotation Bug Root-Cause & Fix Report
+## 1. P0 — Landscape Overlay Fix (Samsung Galaxy Tab A9+)
 
-Target device report: **Samsung Galaxy Tab A9+** (`顯示層級: 無障礙置頂` → `IslandAccessibilityService` owns `TYPE_ACCESSIBILITY_OVERLAY`). Repro: Portrait → Landscape → island disappears → Portrait → island never recovers until manual service restart.
+Real-device report on **Samsung Galaxy Tab A9+** after `v0.4.0`:
+- Portrait works → Landscape disappears → Portrait auto-recovers.
 
-### Proven Root Causes
-1. **Fatal `View.GONE` ↔ `ComposeView` `LaunchedEffect` Deadlock (`IslandOverlayController.kt`)**:
-   - `contentVisible` was previously mutated exclusively inside a `LaunchedEffect` running inside `ComposeView`.
-   - With `IslandSettings.hideInLandscape = true` (old default), rotating Portrait → Landscape hid the overlay by setting `rootContainer.visibility = View.GONE` and `touchProxyView.visibility = View.GONE`.
-   - On Android 14/15, a `WindowManager` root view set to `View.GONE` stops receiving `Choreographer` / `ViewRootImpl` frames, so Compose's `Recomposer` never runs `LaunchedEffect`. Rotating back to Portrait called `applyLayout()`, which read stale `contentVisible == false` and left the overlay `View.GONE` permanently.
-2. **Stale `context.resources.displayMetrics` & Missing `DisplayManager.DisplayListener`**:
-   - Both services relied on deprecated `resources.displayMetrics` instead of API 30+ `windowManager.currentWindowMetrics` (`bounds`, `windowInsets`, `displayCutout`).
-   - Neither `IslandService` nor `IslandAccessibilityService` registered a `DisplayManager.DisplayListener` (`onDisplayChanged`) for 0°↔180° / 90°↔270° flips or delayed OEM cutout/inset updates.
-   - `IslandAccessibilityService.onServiceConnected()` did not initialize live display geometry, `IslandService` did not forward display changes to `IslandAccessibilityService`, window layout signatures omitted rotation & pixel dimensions, and `isAttachedToWindow` was never checked on recovery.
-3. **`hideInLandscape` Default (`IslandState.kt` / `Prefs.kt`)**:
-   - Defaulted to `true`, hiding the island in tablet landscape by default even when users expect rotation continuity.
+### Proven Root Cause
+- Prior versions (`<= v0.3.1`) defaulted `IslandSettings.hideInLandscape = true`, so `Prefs.save()` wrote `"hideInLandscape" = true` into `aether_dynamic_prefs`.
+- `v0.4.0` only changed the fallback default when the key was absent (`p.getBoolean("hideInLandscape", false)`). Upgraded Tab A9+ installations therefore still loaded the persisted `true` value, hiding the overlay on every landscape rotation and restoring on portrait.
+- Additionally, manual `horizontalOffsetDp` was not clamped across narrow split-screen/landscape viewports, and expanded `topOffsetDp` could drop to `2dp` on bezel tablets (`statusBarHeightDp = 28`).
+- Game Mode was verified to be completely independent of orientation (`IslandEngine` checks `foregroundGameActive || manualGameModeActive`, never `isLandscape`).
 
-### Implemented Fix (`cc53cad`)
-- Added pure JVM-testable [`OverlayRotationCoordinator.kt`](app/src/main/java/com/aether/dynamic/island/OverlayRotationCoordinator.kt) (`OverlayDisplayGeometry`, `OverlaySyncState`, `resolveIsLandscape`, `evaluateSync`, `needsReattach`, rotation-aware window signatures).
-- Added atomic `displayGeometry: StateFlow<OverlayDisplayGeometry>` and `updateDisplayGeometry(...)` on `IslandBus` (`IslandState.kt`), plus `quickReplyOpen` on `IslandEngineSnapshot` (`IslandEngine.kt`).
-- Changed `IslandSettings.hideInLandscape` and `Prefs.load` default from `true` → `false` (setting remains 100% functional when enabled: hides cleanly in landscape and recovers synchronously on portrait return).
-- Refactored `IslandOverlayController.kt` to drive visibility and `WindowManager` layout flags from a **controller-owned `CoroutineScope` observing `IslandBus` outside `ComposeView`**, completely eliminating the `View.GONE` deadlock. Reads live `WindowManager.currentWindowMetrics` (API 30+) / default `Display.getRealMetrics` (API 29), checks `isAttachedToWindow` (reattaches once cleanly if detached by OS), and forces `requestLayout()`/`invalidate()` on rotation or visibility recovery.
-- Registered/unregistered `DisplayManager.DisplayListener` + single cancellable 150ms post-rotation settle check (no periodic polling timers) in both `IslandAccessibilityService.kt` and `IslandService.kt`, with cross-service notification and zero leaks.
-- Added [`OverlayRotationCoordinatorTest.kt`](app/src/test/java/com/aether/dynamic/OverlayRotationCoordinatorTest.kt) (6 tests including **25 consecutive portrait↔landscape rotations** with expanded, dual-activity, and active timer state preservation).
+### Implemented Fix (`131dc33`)
+- [`OverlayRotationCoordinator.kt`](app/src/main/java/com/aether/dynamic/island/OverlayRotationCoordinator.kt):
+  - Added `PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN = 2` and `migrateHideInLandscape(storedSchemaVersion, storedHideInLandscape)`.
+  - Added `clampHorizontalOffsetDp(horizontalOffsetDp, screenWidthDp, capsuleWidthDp)` and `resolveSafeTopOffsetDp(userTopOffsetDp, statusBarHeightDp, cutoutBottomDp, expanded, fillStatusBarGap)`.
+- [`IslandState.kt`](app/src/main/java/com/aether/dynamic/island/IslandState.kt): `Prefs.load()` reads `prefSchemaVersion` (default `1`), migrates `< 2` to `hideInLandscape = false` once, writes `prefSchemaVersion = 2`, and `Prefs.save()` always persists `prefSchemaVersion = 2` so future user toggles are honored.
+- [`ExpandedIslandMetrics.kt`](app/src/main/java/com/aether/dynamic/island/ExpandedIslandMetrics.kt) & [`IslandOverlayController.kt`](app/src/main/java/com/aether/dynamic/island/IslandOverlayController.kt):
+  - Routed expanded `topOffsetDp` and `animatedTopOffset` through `resolveSafeTopOffsetDp(...)` (`>= 12dp` breathing clearance on bezel tablets without top cutout; `>= maxOf(userTopOffsetDp, 10)` when a top cutout is present).
+  - Clamped `horizontalOffsetDp` in both `composeView` and `buildProxyLayoutParams`.
+  - Added concise privacy-safe `Log.d("AetherOverlay", ...)` diagnostics on rotation/display-change, visibility flips, and window reattach (never logs notification text, titles, or package names).
+- [`AppStrings.kt`](app/src/main/java/com/aether/dynamic/ui/AppStrings.kt): Updated bilingual `hideLandscapeTitle` / `hideLandscapeDesc` to explicitly state off-by-default and auto-restore in portrait.
 
-## 2. P1 — Expanded Dynamic Island Redesign (`a9a5296`)
-- Added pure JVM-testable [`ExpandedIslandMetrics.kt`](app/src/main/java/com/aether/dynamic/island/ExpandedIslandMetrics.kt):
-  - **Phones (`< 600dp`)**: centered floating capsule with `>= 12dp` side margins, max `404dp`.
-  - **Tablets / Landscape (`>= 600dp`)**: floating `336–440dp` capsule (`456dp` max for large `fontScale`) with `>= 24dp` side margins — never stretches into a full-width notification banner.
-  - Always preserves smooth rounded floating superellipse corners (`36–38dp`), never flattened to `0dp` even with `fillStatusBarGap = true`.
-- Refactored `IslandCapsule` and `CenteredSplitIslandLayout` in `IslandContent.kt` to apply `expandedGeom.targetWidthDp`, `maxHeightDp`, `sideMarginDp`, and live `displayGeometry` dimensions passed from `IslandOverlayController`.
-- Built / refined dedicated proportional Expanded layouts for all **11 activity categories** (zero fake buttons):
-  - Dual Activity Switcher header (`DualActivityExpandedHeader`) for 1-tap primary↔secondary swap (dots shown for >2 items).
-  - Notification (compact avatar/badge, 3-level hierarchy, real `RemoteInput` quick reply, proportional action pills — single action no longer stretches full width).
-  - Music (album art fallback, output pill, waveform seekbar with live-stream caption fallback when `durationMs == 0L`, real MediaSession 5-slot transport).
-  - Countdown Timer (`CountdownTimerExpanded` w/ progress ring + horizontal bar).
-  - Stopwatch (`StopwatchExpanded` w/ high-precision millisecond `StopwatchMillisText` + live dot).
-  - Navigation (`NavigationExpanded` turn-by-turn maneuver card replacing generic template).
-  - Incoming / Ongoing Call (`CallExpanded`).
-  - Charging (progress ring + horizontal charge bar).
-  - Bluetooth (device medallion + battery ring when reported).
-  - Download (determinate/indeterminate progress bar + `%` badge).
-  - Persistent / Live Activity (`PersistentActivityExpanded` + `RecordingExpanded` w/ chronometer when provided).
-- Updated `ActionPillButton` (`heightIn(min = 36.dp)`, zero idle `graphicsLayer` at rest).
+## 2. P1 — Liquid Glass 2.1 Final Polish (`dcc1d54`)
+- **Restrained Optical Halo**:
+  - [`Theme.kt`](app/src/main/java/com/aether/dynamic/ui/Theme.kt): Dialed down `glassBorderTop`, `glassSpecularTop`, and `navBarBorder` across `DarkGlassPalette` and `LightGlassPalette`; brightened `AetherPurple` to `0xFFC978FF`.
+  - [`LiquidGlassEngine.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlassEngine.kt): Lowered AGSL `rimAlpha` / `lineAlpha` / `glazeAlpha` and alpha clamp (`0.30`), tightened `borderWidth` (`0.65 / 0.75 / 0.85 / 0.90.dp`), and added subtle inner bottom-edge shading in both `FROSTED_STATIC` and non-AGSL `RENDER_EFFECT_BLUR` paths.
+- **Dark-Surface Accent Contrast**:
+  - [`AetherDesignSystem.kt`](app/src/main/java/com/aether/dynamic/ui/AetherDesignSystem.kt): Added pure JVM-testable `ensureDarkSurfaceTextArgb(...)` / `ensureDarkSurfaceTextColor(...)` lifting dark purples/navies to relative luminance `>= 0.36f`.
+  - Applied in [`DynamicNotificationListener.kt`](app/src/main/java/com/aether/dynamic/notify/DynamicNotificationListener.kt) (`notification.color`) and [`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt) (`NotificationExpanded`, `DownloadExpanded`, `PersistentActivityExpanded`, `DualActivityExpandedHeader`, pager dots).
+- **Expanded Content & Switcher Readability** ([`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt)):
+  - Boosted notification Reply/standard action pill contrast and `ActionPillButton` (`14dp x 8dp` padding, `13.5.sp`).
+  - Restructured `MusicExpanded` (`56.dp` artwork, `11.dp` gap, Row 1 = 2-line `media.title` + compact `IslandWaveform`, Row 2 = `artist · appLabel` + audio output pill + `flanking.extra`) so long song titles no longer truncate prematurely.
+  - Upgraded `DualActivityExpandedHeader` to a segmented glass trough honoring Reduce Motion, and refined >2-item pager dots (`4.dp` height, `18/5.dp` width) with a tabular `x/y` indicator.
 
-## 3. P2 — Dynamic Island Motion Engine 2.0 (`a9a5296`)
-- Added `IslandPhase.TRANSITIONING` (`IslandEngine.kt`) with bilingual labels (`轉場中` / `Transitioning` in `AppStrings.kt`).
-- Added [`IslandMotionEngine.kt`](app/src/main/java/com/aether/dynamic/island/IslandMotionEngine.kt) with asymmetric spring curves (`EXPAND`, `COLLAPSE`, `ACTIVITY_MORPH`, `DUAL_SPLIT`, `DUAL_MERGE`, `PRESS`), refresh-rate stiffness scaling (60/90/120Hz), Reduce Motion `snap()`, and interruptible `PhaseTransitionTracker` (stale completion token rejection + mid-flight retargeting).
-- Wired `IslandMotionEngine.animationSpec(...)` into `IslandCapsule` corner morphs, `animateContentSize`, `splitFraction`, drag/offset settle, pop-in, and `ActionPillButton` press feedback.
+## 3. P3 — Collapsible Navigation Sidebar (DataStore) & Launcher App Icon Sync (`3686441`)
+- **Jetpack DataStore Persistence**: Added `androidx.datastore:datastore-preferences:1.1.7` (`gradle/libs.versions.toml`, `app/build.gradle.kts`).
+- [`NavigationSidebarState.kt`](app/src/main/java/com/aether/dynamic/ui/NavigationSidebarState.kt):
+  - `NavigationSidebarMode { EXPANDED, COMPACT, COLLAPSED }`.
+  - Pure JVM-testable `NavigationSidebarSpec` (`212dp / 76dp / 0dp` widths, `collapseStep`, `expandStep`, `cycleMode`, `parseMode` defaulting to `COMPACT`).
+  - `NavigationSidebarPrefs` persisting mode in `aether_navigation_prefs` DataStore Preferences across app restarts.
+- [`AdaptiveLayout.kt`](app/src/main/java/com/aether/dynamic/ui/AdaptiveLayout.kt): Reclaims full window width (`railWidth = 0f`, `gutter = 0f`) when `COLLAPSED` and raises `maxSingleColumnWidthDp` (`860f`) and `maxTwoColumnWidthDp` (`1320f`).
+- [`LiquidGlass.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlass.kt) & [`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt):
+  - Replaced the fixed drawn-emblem rail with `LiquidGlassNavigationSidebar` (spring-animated width, `clipToBounds`, 44dp+ bottom mode buttons, bilingual accessibility descriptions, Reduce Motion support).
+  - Added floating `LiquidGlassSidebarExpandHandle` rendered inside a clean `AnimatedVisibility` top row when `COLLAPSED` so cards are never overlapped.
+  - Preserved `tabContent()` in the exact same `Box(Modifier.weight(1f).fillMaxSize())` slot across all 3 modes so active tab and scroll positions never reset.
+- [`LauncherAppIcon.kt`](app/src/main/java/com/aether/dynamic/ui/LauncherAppIcon.kt) & [`DashboardComponents.kt`](app/src/main/java/com/aether/dynamic/ui/DashboardComponents.kt):
+  - Loads the real installed icon via `PackageManager.getApplicationIcon(context.applicationInfo)` rendered at exact physical pixel size (supports Android Adaptive Icons and automatically tracks `AndroidManifest` & Build Variant icon changes).
+  - Shown at the top of `LiquidGlassNavigationSidebar` (when visible), inside `LiquidGlassSidebarExpandHandle` (when collapsed), and left of `"Aether Dynamic"` in `DashboardMasterHeader` on phones or collapsed tablet mode.
 
-## 4. P3 & P4 — Liquid Glass Rendering Engine 2.0 & Dashboard Polish (`b118682`)
-- **Design System (`AetherDesignSystem.kt`)**: Added `GlassSurfaceTier` (`SUBTLE`, `STANDARD`, `ELEVATED`, `FLOATING`) with monotonic pure-Kotlin opacity, border, and elevation multipliers.
-- **Neutral Optical Palettes (`Theme.kt`, `LiquidGlass.kt`)**: De-saturated `LightGlassPalette` to neutral optical alabaster and refined `DarkGlassPalette` to deep smoked obsidian; lowered `LiquidGlassBackdrop` ambient orb alpha to remove baby-blue card washes.
-- **Liquid Glass Engine 2.0 (`LiquidGlassEngine.kt`)**: Added `tier` parameter, sharper Fresnel bevel (`pow(rim, 1.75)`), neutral silver-white specular dispersion, press light boost, `uTierAlpha` uniform, `drawWithCache` brush caching, and preserved flattened `FROSTED_STATIC` fast path (zero idle `graphicsLayer` RenderNodes).
-- **Cross-App Overlay Glass (`IslandEffects.kt`)**: Tuned `resolveIslandPalette` and `IslandLiquidGlassOverlay` for crisp neutral Fresnel top/bottom rim highlights and restrained bloom. Explicitly documents Android's cross-app pixel isolation (no unauthorized screen capture; no full-window `blurBehindRadius`).
-- **Dashboard Polish (`DashboardComponents.kt`, `LiquidGlass.kt`, `MainActivity.kt`)**:
-  - Removed full-card green `accentTint` on `DashboardMasterHeader` (uses neutral `GlassSurfaceTier.ELEVATED` + small status dot pill).
-  - Removed duplicate `LiquidGlassSwitch` control in `DashboardMasterHeader`, unifying into **one** morphing `LiquidGlassButton` (`Start Dynamic Island` / `啟動動態島` ↔ `Stop` / `停止`) preserving CI Android 15 smoke-test assertions verbatim.
-  - Applied `GlassSurfaceTier.FLOATING` to `LiquidGlassBottomBar` and `LiquidGlassNavRail`.
-  - Enlarged `InteractiveSandboxCard` preview stage (`heightIn(min = 148.dp)`, collapsed preview `scale >= 1.15f`) and passed real `BoxWithConstraints` `maxWidth` to `IslandCapsule`.
-
-## 5. P5 — Verification Results (Honest Disclosure)
+## 4. P2 — Verification Matrix (Honest Disclosure)
 
 | Check | Status | Notes |
 | --- | --- | --- |
-| Gradle `:app:testDebugUnitTest` | PASS | **106 tests, 0 failures, 0 errors, 0 skipped** across 18 suites (new: `OverlayRotationCoordinatorTest`: 6, `ExpandedIslandMetricsTest`: 3, `IslandMotionEngineTest`: 3; expanded: `LiquidGlassEngineTest`: 3). |
-| Gradle `:app:lintDebug` | PASS | **0 Errors**, 12 baseline warnings (no new Lint warnings). |
-| Gradle `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (`60M`). |
-| `aapt2 dump permissions` | PASS | Confirmed `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`, `INTERNET`, `REQUEST_INSTALL_PACKAGES`. |
-| Brand neutrality scan (`app/src/main/`) | PASS | Zero brand references in UI/docs/new comments (only 4 pre-existing legacy pref migration keys `APPLE_OLED` / `IOS_SPRING`). |
-| PR GitHub Actions CI (`verify-and-test`) | Pending PR check | Triggered on PR creation (`pull_request` on `main`). |
-| **Physical Samsung Galaxy Tab A9+ tests** | **NOT executed in VM** | No `/dev/kvm` or physical hardware in this cloud Linux VM. **No real-device FPS, GPU timing, or hardware screenshot data is fabricated.** |
+| Gradle `:app:testDebugUnitTest` | PASS | **116 tests, 0 failures, 0 errors, 0 skipped** across **19 suites** (+10 new tests: `OverlayRotationCoordinatorTest` +5, `LiquidGlassEngineTest` +1, `ExpandedIslandMetricsTest` +1, `NavigationSidebarTest` +3, `AppStringsTest` expanded). |
+| Gradle `:app:lintDebug` | PASS | **0 Errors**, 16 warnings (12 baseline dependency/SDK warnings + 1 DataStore newer-version hint + 3 minor cosmetic hints in `LauncherAppIcon.kt`). |
+| Gradle `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (`61M`). |
+| `aapt2 dump permissions` | PASS | No unexpected permissions added (only standard AndroidX `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` merged alongside existing manifest permissions). |
+| Brand neutrality scan (`app/src/main/`) | PASS | Zero unauthorized brand wording; only the 4 pre-existing legacy preference migration keys remain in `IslandState.kt` and `SettingsBackup.kt`. |
+| PR GitHub Actions CI | Pending | Triggered upon opening PR against `main`. |
+| **Physical Samsung Galaxy Tab A9+ tests** | **NOT verified in VM** | No `/dev/kvm` or physical tablet hardware is attached to this cloud Linux VM. **No real-device FPS, GPU timing, or hardware screenshot claims are fabricated.** |
 
-### Physical Device Regression Checklist (To Run on Galaxy Tab A9+)
-- [ ] Portrait → Landscape → Portrait rotation (both `hideInLandscape = false` and `hideInLandscape = true`).
-- [ ] 20+ consecutive rotations while collapsed, expanded, playing music, dual-activity, and timer active.
-- [ ] Rotation while app is in background; lock & unlock; split-screen / multi-window resize.
-- [ ] Rapid consecutive taps on the capsule, burst incoming notifications, notification actions & `RemoteInput` quick reply.
-- [ ] Game mode toggle (`HIDE` & `MINIMAL_COMPACT`), dark/light theme switching, font scale `1.3x`.
-- [ ] Visual check of floating expanded capsule width (`336–440dp`), side margins, Dashboard header (no green fill, single Start/Stop button), and neutral frosted glass appearance.
+### Physical Device Regression Checklist (Samsung Galaxy Tab A9+)
+- [ ] Upgrade directly from `v0.3.1` / `v0.4.0` → confirm `hideInLandscape` migrates to **off** and Dynamic Island renders in both `ROTATION_90` and `ROTATION_270`.
+- [ ] Toggle `hideInLandscape` **on** → hides in landscape, auto-restores in portrait, and persists across app restarts.
+- [ ] 20+ consecutive rotations while collapsed, expanded, music playing, and dual-activity active.
+- [ ] Verify Game Mode stays completely independent of orientation.
+- [ ] Verify sidebar `EXPANDED` / `COMPACT` / `COLLAPSED` switching, spring motion, scroll preservation, DataStore persistence after app restart, and launcher icon match on both sidebar and Dashboard header.
 
-## 6. Known Android Platform Limitations
-- **Cross-App Overlay Backdrop Pixels**: Android isolates pixels drawn by other applications. Reading another app's live frame for optical background refraction requires privileged `MediaProjection` capture or unsupported hacks, which AetherDynamic intentionally refuses to use. Applying `WindowManager.LayoutParams.blurBehindRadius` to the fixed full-width `MATCH_PARENT` overlay window would blur the entire OS status bar. The overlay therefore uses safe Fresnel-inspired rim lighting, specular sheen, and subtle activity-tinted depth.
+## 5. Known Android Platform Limitations
+- Android isolates pixels rendered by other apps; cross-app Dynamic Island overlays use safe Fresnel-inspired rim lighting and subtle optical shading rather than unauthorized screen capture.
+- Physical device rotation timing and real Adaptive Icon masking vary slightly by OEM launcher/system theme; verify on target hardware after PR merge.
 
-## 7. Phased Commits on `feat/liquid-glass-2-and-rotation-fix`
-1. `cc53cad` — `fix(overlay): resolve rotation disappearance deadlock and track live WindowMetrics`
-2. `a9a5296` — `feat(island): redesign responsive Expanded Dynamic Island and Motion Engine 2.0`
-3. `b118682` — `feat(ui): upgrade to Liquid Glass 2.0 optical materials and polish Dashboard`
-4. Commit #4 — `docs: update HANDOFF with Liquid Glass 2.0 and rotation fix verification`
+## 6. Phased Commits on `feat/liquid-glass-2-1-polish`
+1. `131dc33` — `fix(landscape): migrate legacy hideInLandscape default and harden both landscape orientations`
+2. `dcc1d54` — `feat(ui): polish Liquid Glass 2.1 optics, purple contrast, and expanded music/switcher layouts`
+3. `3686441` — `feat(nav): add collapsible DataStore Liquid Glass sidebar and sync Launcher App Icon`
+4. Commit #4 — `docs: update HANDOFF for Liquid Glass 2.1 Final Polish`
