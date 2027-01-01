@@ -1,6 +1,6 @@
 package com.aether.dynamic.ui
 
-import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -171,25 +171,25 @@ data class AetherMotionTokens(
 ) {
     private val s: Float get() = stiffnessScale.coerceIn(0.9f, 1.25f)
 
-    fun <T> pressSpring(): AnimationSpec<T> = if (reduceMotion) {
+    fun <T> pressSpring(): FiniteAnimationSpec<T> = if (reduceMotion) {
         snap()
     } else {
         spring(dampingRatio = 0.68f, stiffness = 620f * s)
     }
 
-    fun <T> layoutSpring(): AnimationSpec<T> = if (reduceMotion) {
+    fun <T> layoutSpring(): FiniteAnimationSpec<T> = if (reduceMotion) {
         snap()
     } else {
         spring(dampingRatio = 0.82f, stiffness = 420f * s)
     }
 
-    fun <T> toggleSpring(): AnimationSpec<T> = if (reduceMotion) {
+    fun <T> toggleSpring(): FiniteAnimationSpec<T> = if (reduceMotion) {
         snap()
     } else {
         spring(dampingRatio = 0.72f, stiffness = 500f * s)
     }
 
-    fun <T> fadeSpec(): AnimationSpec<T> = if (reduceMotion) {
+    fun <T> fadeSpec(): FiniteAnimationSpec<T> = if (reduceMotion) {
         snap()
     } else {
         tween(durationMillis = 180)

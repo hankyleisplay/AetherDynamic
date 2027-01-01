@@ -455,6 +455,10 @@ data class AppStrings(
     val permChipAccess: String get() = if (isEnglish) "Access" else "無障礙"
     val permChipBattery: String get() = if (isEnglish) "Battery" else "電池"
     fun alignedToastMsg(offsetDp: Int): String = if (isEnglish) "Aligned (top ${offsetDp}dp)" else "已自動對齊（頂距 ${offsetDp}dp）"
+    val sidebarExpandDesc: String get() = if (isEnglish) "Expand navigation sidebar" else "展開側邊導覽列"
+    val sidebarCompactDesc: String get() = if (isEnglish) "Switch to compact sidebar" else "切換精簡導覽列"
+    val sidebarCollapseDesc: String get() = if (isEnglish) "Collapse navigation sidebar" else "收合側邊導覽列"
+    val sidebarOpenDesc: String get() = if (isEnglish) "Open navigation menu" else "開啟導覽選單"
 
     fun timerRemainingText(formatted: String, paused: Boolean): String =
         if (isEnglish) {
