@@ -65,4 +65,52 @@ class DevicePerformanceProfileTest {
         assertFalse(prof.allowWaveformMotion)
         assertEquals(1.0f, prof.springStiffnessScale, 0.0001f)
     }
+
+    @Test fun softwareRendererAutoFallsBackToBalanced() {
+        assertTrue(
+            DevicePerformanceProfile.isEmulatorBuild(
+                fingerprint = "google/sdk_gphone64_x86_64/emu64xa:15/AP31.240617.003/12000000:userdebug/dev-keys",
+                hardware = "ranchu",
+                model = "sdk_gphone64_x86_64",
+                product = "sdk_gphone64_x86_64",
+            ),
+        )
+        assertFalse(
+            DevicePerformanceProfile.isEmulatorBuild(
+                fingerprint = "samsung/gta9pwifixx/gta9pwifi:14/UP1A.231005.007/X210XXU2BXD1:user/release-keys",
+                hardware = "qcom",
+                model = "SM-X210",
+                product = "gta9pwifixx",
+            ),
+        )
+        assertFalse(
+            DevicePerformanceProfile.isEmulatorBuild(
+                fingerprint = "samsung/r13sxxx/r13s:15/AP3A.240905.015.A2/S731BXXU1AYA1:user/release-keys",
+                hardware = "s5e9945",
+                model = "SM-S731B",
+                product = "r13sxxx",
+            ),
+        )
+        val autoEmu = DevicePerformanceProfile.resolve(
+            mode = RenderQualityMode.AUTO,
+            refreshRateHz = 60f,
+            isLowRamDevice = false,
+            isPowerSaveMode = false,
+            sdkInt = 35,
+            isSoftwareRenderer = true,
+        )
+        assertEquals(RenderTier.BALANCED, autoEmu.effectiveTier)
+        assertFalse(autoEmu.allowBlur)
+
+        val forcedHigh = DevicePerformanceProfile.resolve(
+            mode = RenderQualityMode.HIGH,
+            refreshRateHz = 60f,
+            isLowRamDevice = false,
+            isPowerSaveMode = false,
+            sdkInt = 35,
+            isSoftwareRenderer = true,
+        )
+        assertEquals(RenderTier.HIGH, forcedHigh.effectiveTier)
+        assertTrue(forcedHigh.allowBlur)
+    }
 }

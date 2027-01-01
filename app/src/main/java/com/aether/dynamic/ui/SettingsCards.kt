@@ -54,7 +54,8 @@ fun RenderQualityCard(
     val hz by IslandBus.displayRefreshRateHz.collectAsState()
     val powerSave by IslandBus.powerSaveActive.collectAsState()
     val context = LocalContext.current
-    val profile = remember(settings.renderQualityMode, hz, powerSave) {
+    val isSoftwareRenderer = remember { DevicePerformanceProfile.isSoftwareRendererDevice() }
+    val profile = remember(settings.renderQualityMode, hz, powerSave, isSoftwareRenderer) {
         DevicePerformanceProfile.resolve(
             mode = settings.renderQualityMode,
             refreshRateHz = hz,
@@ -62,6 +63,7 @@ fun RenderQualityCard(
             isPowerSaveMode = powerSave,
             sdkInt = android.os.Build.VERSION.SDK_INT,
             isReduceMotion = DevicePerformanceProfile.readReduceMotion(context),
+            isSoftwareRenderer = isSoftwareRenderer,
         )
     }
     LiquidGlassCard(

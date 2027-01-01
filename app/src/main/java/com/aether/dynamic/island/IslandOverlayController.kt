@@ -269,6 +269,7 @@ class IslandOverlayController(
                 val displayRefreshRateHz by IslandBus.displayRefreshRateHz.collectAsState()
                 val isScreenInteractive by IslandBus.isScreenInteractive.collectAsState()
                 val isLowRamDevice = remember(context) { DevicePerformanceProfile.isLowRam(context) }
+                val isSoftwareRenderer = remember { DevicePerformanceProfile.isSoftwareRendererDevice() }
                 val isReduceMotion = remember(isScreenInteractive) {
                     DevicePerformanceProfile.readReduceMotion(context)
                 }
@@ -278,6 +279,7 @@ class IslandOverlayController(
                     isLowRamDevice,
                     powerSaveActive,
                     isReduceMotion,
+                    isSoftwareRenderer,
                 ) {
                     DevicePerformanceProfile.resolve(
                         mode = settings.renderQualityMode,
@@ -286,6 +288,7 @@ class IslandOverlayController(
                         isPowerSaveMode = powerSaveActive,
                         sdkInt = Build.VERSION.SDK_INT,
                         isReduceMotion = isReduceMotion,
+                        isSoftwareRenderer = isSoftwareRenderer,
                     )
                 }
                 AetherDynamicTheme(

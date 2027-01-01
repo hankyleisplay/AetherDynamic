@@ -6,7 +6,6 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -166,7 +166,7 @@ fun LiquidGlassSurface(
     val resolvedTint = accentTint ?: palette.accent
     val shadowElev = if (elevated) AetherElevation.floating else AetherElevation.card
     val blurRadiusPx = remember(density, elevated) {
-        with(density) { (if (elevated) 28.dp else 20.dp).toPx() }
+        with(density) { (if (elevated) 14.dp else 10.dp).toPx() }
     }
     val cornerRadiusPx = remember(density, cornerRadiusDp) {
         with(density) { cornerRadiusDp.toPx() }
@@ -272,21 +272,27 @@ fun LiquidGlassSurface(
 
         // Layer 2: AGSL RuntimeShader optical bevel & specular refraction (API 33+ High)
         if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val brush = LiquidGlassShaderApi33.updateAndBrush(
-                    shader = runtimeShader,
-                    width = size.width,
-                    height = size.height,
-                    radiusPx = cornerRadiusPx,
-                    lightShift = lightShift,
-                    pressFraction = pressFraction,
-                    isDark = palette.isDark,
-                    tint = resolvedTint,
-                )
-                if (brush != null) {
-                    drawRect(brush = brush)
-                }
-            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val brush = LiquidGlassShaderApi33.updateAndBrush(
+                            shader = runtimeShader,
+                            width = size.width,
+                            height = size.height,
+                            radiusPx = cornerRadiusPx,
+                            lightShift = lightShift,
+                            pressFraction = pressFraction,
+                            isDark = palette.isDark,
+                            tint = resolvedTint,
+                        )
+                        onDrawBehind {
+                            if (brush != null) {
+                                drawRect(brush = brush)
+                            }
+                        }
+                    },
+            )
         } else {
             // Crisp specular glaze fallback when AGSL shader is unavailable
             Box(

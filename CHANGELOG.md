@@ -4,9 +4,9 @@
 
 - P0 版面與視覺修復（`AdaptiveLayout.kt` / `LiquidGlass.kt` / `MainActivity.kt`）：改以視窗寬度與系統字體縮放綜合判斷雙欄斷點（`windowWidthDp >= 900dp` 且有效內容寬度 `>= 820dp`），修正 Samsung Galaxy Tab A9+ 直向雙欄過窄、消除左側底部留白、將 11 種即時預覽場景改為不裁切的 `FlowRow`、移除側邊導覽軌重複狀態標記、精簡標籤換行並收斂啟動／停止操作。
 - P1 全新 Dashboard 與獨立權限頁面（`DashboardComponents.kt` / `PermissionsScreen.kt`）：整合單一主控卡片（品牌標題、狀態膠囊、原生 `LiquidGlassSwitch` 與緊湊啟動／停止按鈕）、服務狀態摘要卡、4 項實作快捷操作（遊戲模式、5 分鐘計時、主題切換、挖孔對齊）及獨立權限與隱私頁面（支援系統返回鍵）。
-- P2 Liquid Glass 三級渲染引擎與元件庫（`LiquidGlassEngine.kt` / `LiquidGlass.kt` / `AetherDesignSystem.kt`）：`SHADER_BLUR`（Android 13+ AGSL `RuntimeShader` SDF 邊緣折射與鏡面高光＋`RenderEffect` 柔焦）、`RENDER_EFFECT_BLUR`、`FROSTED_STATIC` 安全降級（嚴格僅在 App 內渲染）；新增 `LiquidGlassSurface`、`LiquidGlassCard`、`LiquidGlassButton`、`LiquidGlassSwitch`、`LiquidGlassCapsule`、`LiquidGlassDialog`（並升級 `AppPickerSheet`）。
-- P3 動態島物理動畫與減少動態支援（`IslandEffects.kt` / `IslandContent.kt` / `IslandOverlayController.kt` / `DevicePerformanceProfile.kt`）：可中斷重新定向轉場、膠囊按壓微幅縮放、收合彈簧脈衝，以及 `ANIMATOR_DURATION_SCALE == 0` 系統減少動態偵測。
-- P5 統一設計系統與驗證：建立 `AetherSpacing`、`AetherShapes`、`AetherElevation`、`AetherGlassTokens`、`AetherMotionTokens`；92 項單元測試全數通過、Android Lint 0 Error，並附平板直向／橫向與深淺色 UI 預覽圖。
+- P2 Liquid Glass 三級渲染引擎與元件庫（`LiquidGlassEngine.kt` / `LiquidGlass.kt` / `AetherDesignSystem.kt`）：`SHADER_BLUR`（Android 13+ AGSL `RuntimeShader` SDF 邊緣折射與鏡面高光，以 `drawWithCache` 快取 `ShaderBrush` 搭配 `10/14dp` `RenderEffect` 柔焦）、`RENDER_EFFECT_BLUR`、`FROSTED_STATIC` 安全降級（模擬器軟體 GPU 於 `AUTO` 模式自動降級為 `BALANCED`，嚴格僅在 App 內渲染）；新增 `LiquidGlassSurface`、`LiquidGlassCard`、`LiquidGlassButton`、`LiquidGlassSwitch`、`LiquidGlassCapsule`、`LiquidGlassDialog`（並升級 `AppPickerSheet`）。
+- P3 動態島物理動畫與效能隔離（`IslandEffects.kt` / `IslandContent.kt` / `IslandOverlayController.kt` / `DevicePerformanceProfile.kt` / `MainActivity.kt`）：可中斷重新定向轉場、膠囊按壓微幅縮放、收合彈簧脈衝、`ANIMATOR_DURATION_SCALE == 0` 系統減少動態偵測，並將即時預覽計時器隔離至 `InteractiveSandboxStage` 避免外層卡片與場景標籤重組。
+- P5 統一設計系統與驗證：建立 `AetherSpacing`、`AetherShapes`、`AetherElevation`、`AetherGlassTokens`、`AetherMotionTokens`；93 項單元測試全數通過、Android Lint 0 Error，並附平板直向／橫向與深淺色 UI 預覽圖。
 
 ## v0.3.0
 

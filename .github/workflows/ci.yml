@@ -175,14 +175,36 @@ jobs:
           done
           [ "$BOOT_DONE" = "1" ] || { echo "Emulator boot timeout" >&2; exit 1; }
           sleep 5
+          dump_ui() {
+            local remote_path="$1"
+            local local_path="$2"
+            local attempt
+            for attempt in 1 2 3 4; do
+              rm -f "$local_path"
+              if [ "$attempt" -le 2 ]; then
+                if timeout 25 adb shell uiautomator dump "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
+                  return 0
+                fi
+              else
+                if timeout 25 adb shell uiautomator dump --compressed "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
+                  return 0
+                fi
+              fi
+              echo "uiautomator dump attempt $attempt failed for $remote_path; retrying..." >&2
+              adb shell pkill -f uiautomator >/dev/null 2>&1 || true
+              sleep 3
+            done
+            echo "ERROR: failed to dump UI to $local_path after 4 attempts" >&2
+            return 1
+          }
+
           adb shell wm dismiss-keyguard || true
           adb install -r "$APK_FILE"
           adb logcat -c
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
           sleep 6
           adb logcat -d > smoke-artifacts/emulator-logcat.txt || true
-          adb shell uiautomator dump /sdcard/window_dump.xml || true
-          adb pull /sdcard/window_dump.xml smoke-artifacts/emulator-window-dump.xml || true
+          dump_ui /sdcard/window_dump.xml smoke-artifacts/emulator-window-dump.xml
           APP_PID="$(adb shell pidof com.aether.dynamic | tr -d '\r' || true)"
           [ -n "$APP_PID" ] || { echo "App not running" >&2; exit 1; }
           grep -q "Aether Dynamic" smoke-artifacts/emulator-window-dump.xml || { echo "Home text not found" >&2; exit 1; }
@@ -193,8 +215,7 @@ jobs:
           adb shell appops set com.aether.dynamic SYSTEM_ALERT_WINDOW allow
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
           sleep 4
-          adb shell uiautomator dump /sdcard/window_dump_start.xml
-          adb pull /sdcard/window_dump_start.xml smoke-artifacts/emulator-window-dump-start.xml
+          dump_ui /sdcard/window_dump_start.xml smoke-artifacts/emulator-window-dump-start.xml
           COORDS="$(python3 - <<'PY'
           import re, xml.etree.ElementTree as ET
           tree = ET.parse("smoke-artifacts/emulator-window-dump-start.xml")
@@ -225,8 +246,7 @@ jobs:
           echo "SUCCESS: tap-to-start OK (IslandService running, no FATAL EXCEPTION)"
 
           # Tap-to-stop smoke test: verify UI shows Active/運作中, tap Stop/停止, verify IslandService stops and UI returns to Standby/待命
-          adb shell uiautomator dump /sdcard/window_dump_after_start.xml
-          adb pull /sdcard/window_dump_after_start.xml smoke-artifacts/emulator-window-dump-after-start.xml
+          dump_ui /sdcard/window_dump_after_start.xml smoke-artifacts/emulator-window-dump-after-start.xml
           grep -Eq "Active|運作中" smoke-artifacts/emulator-window-dump-after-start.xml || { echo "Active status not found after start" >&2; exit 1; }
           STOP_COORDS="$(python3 - <<'PY'
           import re, xml.etree.ElementTree as ET
@@ -259,8 +279,7 @@ jobs:
             cat smoke-artifacts/emulator-services-after-stop.txt >&2
             exit 1
           fi
-          adb shell uiautomator dump /sdcard/window_dump_after_stop.xml
-          adb pull /sdcard/window_dump_after_stop.xml smoke-artifacts/emulator-window-dump-after-stop.xml
+          dump_ui /sdcard/window_dump_after_stop.xml smoke-artifacts/emulator-window-dump-after-stop.xml
           grep -Eq "Standby|待命" smoke-artifacts/emulator-window-dump-after-stop.xml || { echo "Standby status not found after stop" >&2; exit 1; }
           echo "SUCCESS: tap-to-stop OK (IslandService stopped, UI returned to Standby/待命, no FATAL EXCEPTION)"
       - name: Upload smoke artifacts

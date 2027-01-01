@@ -166,7 +166,8 @@ class MainActivity : ComponentActivity() {
                 lifecycleOwner.lifecycle.addObserver(obs)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
-            val perfProfile = remember(themeSettings.renderQualityMode, hz, powerSave, reduceMotion) {
+            val isSoftwareRenderer = remember { DevicePerformanceProfile.isSoftwareRendererDevice() }
+            val perfProfile = remember(themeSettings.renderQualityMode, hz, powerSave, reduceMotion, isSoftwareRenderer) {
                 DevicePerformanceProfile.resolve(
                     mode = themeSettings.renderQualityMode,
                     refreshRateHz = hz,
@@ -174,6 +175,7 @@ class MainActivity : ComponentActivity() {
                     isPowerSaveMode = powerSave,
                     sdkInt = Build.VERSION.SDK_INT,
                     isReduceMotion = reduceMotion,
+                    isSoftwareRenderer = isSoftwareRenderer,
                 )
             }
             AetherDynamicTheme(
@@ -336,7 +338,8 @@ private fun ControlCenterApp() {
     val hz by IslandBus.displayRefreshRateHz.collectAsState()
     val powerSave by IslandBus.powerSaveActive.collectAsState()
     val reduceMotion = remember(resumeTick) { DevicePerformanceProfile.readReduceMotion(context) }
-    val perfProfile = remember(settings.renderQualityMode, hz, powerSave, reduceMotion) {
+    val isSoftwareRenderer = remember { DevicePerformanceProfile.isSoftwareRendererDevice() }
+    val perfProfile = remember(settings.renderQualityMode, hz, powerSave, reduceMotion, isSoftwareRenderer) {
         DevicePerformanceProfile.resolve(
             mode = settings.renderQualityMode,
             refreshRateHz = hz,
@@ -344,6 +347,7 @@ private fun ControlCenterApp() {
             isPowerSaveMode = powerSave,
             sdkInt = Build.VERSION.SDK_INT,
             isReduceMotion = reduceMotion,
+            isSoftwareRenderer = isSoftwareRenderer,
         )
     }
 
@@ -745,31 +749,131 @@ private fun InteractiveSandboxCard(
 ) {
     var scene by remember { mutableStateOf(DemoScene.SPLIT) }
     var demoExpanded by remember { mutableStateOf(false) }
+    var demoSelectedId by remember { mutableStateOf<String?>(null) }
+    var demoReplyKey by remember { mutableStateOf<String?>(null) }
+    val palette = AetherGlassTheme.palette
+
+    val previewPhase = when {
+        demoExpanded -> IslandPhase.EXPANDED
+        scene == DemoScene.IDLE -> IslandPhase.IDLE
+        scene == DemoScene.SPLIT && settings.twoPopupsEnabled -> IslandPhase.DUAL_ACTIVITY
+        else -> IslandPhase.COMPACT
+    }
+
+    LiquidGlassCard(
+        title = strings.dashboardPreviewTitle,
+        trailingBadge = {
+            LiquidGlassStatusPill(
+                text = strings.phaseLabel(previewPhase),
+                active = demoExpanded || previewPhase != IslandPhase.IDLE,
+            )
+        },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 128.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.previewStageTop, palette.previewStageBottom)
+                    )
+                )
+                .border(1.dp, palette.previewStageBorder, RoundedCornerShape(22.dp))
+                .padding(horizontal = 10.dp, vertical = 18.dp),
+        ) {
+            InteractiveSandboxStage(
+                scene = scene,
+                demoExpanded = demoExpanded,
+                demoSelectedId = demoSelectedId,
+                demoReplyKey = demoReplyKey,
+                settings = settings,
+                strings = strings,
+                batteryPercent = batteryPercent,
+                isCharging = isCharging,
+                perfProfile = perfProfile,
+                onSceneChange = { scene = it },
+                onExpandedChange = { demoExpanded = it },
+                onSelectedIdChange = { demoSelectedId = it },
+                onReplyKeyChange = { demoReplyKey = it },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = strings.sandboxTapHint,
+            color = palette.textTertiary,
+            fontSize = 11.5.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DemoScene.entries.forEach { entry ->
+                LiquidGlassChip(
+                    label = entry.label(strings),
+                    selected = scene == entry,
+                    onClick = {
+                        scene = entry
+                        demoExpanded = false
+                        demoSelectedId = null
+                        demoReplyKey = null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractiveSandboxStage(
+    scene: DemoScene,
+    demoExpanded: Boolean,
+    demoSelectedId: String?,
+    demoReplyKey: String?,
+    settings: IslandSettings,
+    strings: AppStrings,
+    batteryPercent: Int,
+    isCharging: Boolean,
+    perfProfile: DevicePerformanceProfile,
+    onSceneChange: (DemoScene) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelectedIdChange: (String?) -> Unit,
+    onReplyKeyChange: (String?) -> Unit,
+) {
     var demoPlaying by remember { mutableStateOf(true) }
     var demoShuffleOn by remember { mutableStateOf(true) }
     var demoLiked by remember { mutableStateOf(true) }
     var demoRepeatOn by remember { mutableStateOf(false) }
     var demoPosMs by remember { mutableLongStateOf(82_000L) }
-    var demoReplyKey by remember { mutableStateOf<String?>(null) }
     var demoFlash by remember { mutableStateOf(false) }
-    var demoSelectedId by remember { mutableStateOf<String?>(null) }
     var demoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var demoStopwatchBase by remember { mutableLongStateOf(System.currentTimeMillis() - 18_420L) }
     var demoTimerEnd by remember { mutableLongStateOf(System.currentTimeMillis() + 158_000L) }
-    val palette = AetherGlassTheme.palette
 
-    LaunchedEffect(scene, demoPlaying) {
+    LaunchedEffect(scene, demoPlaying, demoExpanded) {
         if (scene == DemoScene.STOPWATCH) {
             demoStopwatchBase = System.currentTimeMillis() - 18_420L
         } else if (scene == DemoScene.TIMER || scene == DemoScene.SPLIT) {
             demoTimerEnd = System.currentTimeMillis() + 158_000L
         }
+        val isTimeVarying = scene == DemoScene.MUSIC ||
+            scene == DemoScene.SPLIT ||
+            scene == DemoScene.TIMER ||
+            scene == DemoScene.STOPWATCH
+        if (!isTimeVarying) {
+            demoNow = System.currentTimeMillis()
+            return@LaunchedEffect
+        }
+        val intervalMs = if (demoExpanded || scene == DemoScene.STOPWATCH) 500L else 1000L
         while (true) {
             demoNow = System.currentTimeMillis()
             if (demoPlaying && (scene == DemoScene.MUSIC || scene == DemoScene.SPLIT)) {
-                demoPosMs = (demoPosMs + 500L).coerceAtMost(234_000L)
+                demoPosMs = (demoPosMs + intervalMs).coerceAtMost(234_000L)
             }
-            delay(500)
+            delay(intervalMs)
         }
     }
 
@@ -804,118 +908,86 @@ private fun InteractiveSandboxCard(
         )
     }
 
-    val previewPhase = when {
-        demoExpanded -> IslandPhase.EXPANDED
-        demoState.primary is IslandItem.IdleItem -> IslandPhase.IDLE
-        demoState.secondary != null -> IslandPhase.DUAL_ACTIVITY
-        else -> IslandPhase.COMPACT
-    }
-
-    LiquidGlassCard(
-        title = strings.dashboardPreviewTitle,
-        trailingBadge = {
-            LiquidGlassStatusPill(
-                text = strings.phaseLabel(previewPhase),
-                active = demoExpanded || previewPhase != IslandPhase.IDLE,
-            )
+    IslandCapsule(
+        displayState = demoState,
+        settings = settings,
+        expanded = demoExpanded,
+        batteryPercent = batteryPercent,
+        isCharging = isCharging || scene == DemoScene.CHARGING,
+        isLocked = false,
+        nowMillis = demoNow,
+        quickReplyKey = demoReplyKey,
+        flashlightOn = demoFlash,
+        performanceProfile = perfProfile,
+        onTapPrimary = {
+            val next = !demoExpanded
+            onExpandedChange(next)
+            if (!next) onReplyKeyChange(null)
         },
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 128.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(palette.previewStageTop, palette.previewStageBottom)
-                    )
-                )
-                .border(1.dp, palette.previewStageBorder, RoundedCornerShape(22.dp))
-                .padding(horizontal = 10.dp, vertical = 18.dp),
-        ) {
-            IslandCapsule(
-                displayState = demoState,
-                settings = settings,
-                expanded = demoExpanded,
-                batteryPercent = batteryPercent,
-                isCharging = isCharging || scene == DemoScene.CHARGING,
-                isLocked = false,
-                nowMillis = demoNow,
-                quickReplyKey = demoReplyKey,
-                flashlightOn = demoFlash,
-                performanceProfile = perfProfile,
-                onTapPrimary = { demoExpanded = !demoExpanded; if (!demoExpanded) demoReplyKey = null },
-                onLongPressPrimary = { demoExpanded = !demoExpanded },
-                onTapSecondary = {
-                    demoState.secondary?.let {
-                        demoSelectedId = it.id
-                        demoExpanded = true
-                    }
-                },
-                onSwipeCycle = { delta ->
-                    val items = demoState.allItems
-                    if (items.size > 1) {
-                        val nextIdx = (demoState.selectedIndex + delta).mod(items.size)
-                        demoSelectedId = items[nextIdx].id
-                    }
-                },
-                onSwipeDismiss = { scene = DemoScene.IDLE; demoExpanded = false },
-                onCollapse = { demoExpanded = false; demoReplyKey = null },
-                onOpenApp = {},
-                onPlayPause = { demoPlaying = !demoPlaying },
-                onNext = { demoPosMs = 0L },
-                onPrevious = { demoPosMs = 0L },
-                onSeekTo = { demoPosMs = it },
-                onMediaCustomAction = { act ->
-                    when (act.kind) {
-                        MediaCustomActionKind.SHUFFLE -> demoShuffleOn = !demoShuffleOn
-                        MediaCustomActionKind.FAVORITE -> demoLiked = !demoLiked
-                        MediaCustomActionKind.REPEAT -> demoRepeatOn = !demoRepeatOn
-                        MediaCustomActionKind.OTHER -> Unit
-                    }
-                },
-                onToggleFavorite = { demoLiked = !demoLiked },
-                onOpenAudioOutput = { scene = DemoScene.BLUETOOTH; demoExpanded = true },
-                onPauseResumeTimer = {},
-                onAddMinuteTimer = { demoTimerEnd += 60_000L },
-                onCancelTimer = { scene = DemoScene.IDLE; demoExpanded = false },
-                onTriggerAction = { _, _ -> demoExpanded = false },
-                onSendQuickReply = { _, _, _ -> demoReplyKey = null; demoExpanded = false },
-                onOpenQuickReply = { key -> demoReplyKey = key; demoExpanded = true },
-                onCloseQuickReply = { demoReplyKey = null },
-                onLaunchPackage = {},
-                onToggleFlashlight = { demoFlash = !demoFlash },
-                onQuickStartTimer = { scene = DemoScene.TIMER; demoExpanded = false },
-                onOpenSettings = {},
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = strings.sandboxTapHint,
-            color = palette.textTertiary,
-            fontSize = 11.5.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DemoScene.entries.forEach { entry ->
-                LiquidGlassChip(
-                    label = entry.label(strings),
-                    selected = scene == entry,
-                    onClick = {
-                        scene = entry
-                        demoExpanded = false
-                        demoSelectedId = null
-                        demoReplyKey = null
-                    },
-                )
+        onLongPressPrimary = { onExpandedChange(!demoExpanded) },
+        onTapSecondary = {
+            demoState.secondary?.let {
+                onSelectedIdChange(it.id)
+                onExpandedChange(true)
             }
-        }
-    }
+        },
+        onSwipeCycle = { delta ->
+            val items = demoState.allItems
+            if (items.size > 1) {
+                val nextIdx = (demoState.selectedIndex + delta).mod(items.size)
+                onSelectedIdChange(items[nextIdx].id)
+            }
+        },
+        onSwipeDismiss = {
+            onSceneChange(DemoScene.IDLE)
+            onExpandedChange(false)
+        },
+        onCollapse = {
+            onExpandedChange(false)
+            onReplyKeyChange(null)
+        },
+        onOpenApp = {},
+        onPlayPause = { demoPlaying = !demoPlaying },
+        onNext = { demoPosMs = 0L },
+        onPrevious = { demoPosMs = 0L },
+        onSeekTo = { demoPosMs = it },
+        onMediaCustomAction = { act ->
+            when (act.kind) {
+                MediaCustomActionKind.SHUFFLE -> demoShuffleOn = !demoShuffleOn
+                MediaCustomActionKind.FAVORITE -> demoLiked = !demoLiked
+                MediaCustomActionKind.REPEAT -> demoRepeatOn = !demoRepeatOn
+                MediaCustomActionKind.OTHER -> Unit
+            }
+        },
+        onToggleFavorite = { demoLiked = !demoLiked },
+        onOpenAudioOutput = {
+            onSceneChange(DemoScene.BLUETOOTH)
+            onExpandedChange(true)
+        },
+        onPauseResumeTimer = {},
+        onAddMinuteTimer = { demoTimerEnd += 60_000L },
+        onCancelTimer = {
+            onSceneChange(DemoScene.IDLE)
+            onExpandedChange(false)
+        },
+        onTriggerAction = { _, _ -> onExpandedChange(false) },
+        onSendQuickReply = { _, _, _ ->
+            onReplyKeyChange(null)
+            onExpandedChange(false)
+        },
+        onOpenQuickReply = { key ->
+            onReplyKeyChange(key)
+            onExpandedChange(true)
+        },
+        onCloseQuickReply = { onReplyKeyChange(null) },
+        onLaunchPackage = {},
+        onToggleFlashlight = { demoFlash = !demoFlash },
+        onQuickStartTimer = {
+            onSceneChange(DemoScene.TIMER)
+            onExpandedChange(false)
+        },
+        onOpenSettings = {},
+    )
 }
 
 private fun buildDemoDisplayState(

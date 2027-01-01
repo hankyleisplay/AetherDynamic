@@ -65,6 +65,7 @@ data class DevicePerformanceProfile(
             isPowerSaveMode: Boolean,
             sdkInt: Int,
             isReduceMotion: Boolean = false,
+            isSoftwareRenderer: Boolean = false,
         ): DevicePerformanceProfile {
             val safeHz = if (refreshRateHz.isFinite() && refreshRateHz >= 30f) refreshRateHz else 60f
             val bucket = when {
@@ -79,7 +80,7 @@ data class DevicePerformanceProfile(
                 RenderQualityMode.HIGH -> RenderTier.HIGH
                 RenderQualityMode.AUTO -> when {
                     isPowerSaveMode -> RenderTier.ECO
-                    isLowRamDevice -> RenderTier.BALANCED
+                    isLowRamDevice || isSoftwareRenderer -> RenderTier.BALANCED
                     else -> RenderTier.HIGH
                 }
             }
@@ -107,7 +108,37 @@ data class DevicePerformanceProfile(
             )
         }
 
-        /** Reads live display refresh rate, low-RAM flag, battery saver, and reduce-motion state on Android. */
+        /** Pure JVM-testable check identifying Android emulators that rely on software GPU rendering. */
+        fun isEmulatorBuild(
+            fingerprint: String,
+            hardware: String,
+            model: String,
+            product: String,
+        ): Boolean {
+            val fp = fingerprint.lowercase()
+            val hw = hardware.lowercase()
+            val md = model.lowercase()
+            val pr = product.lowercase()
+            return hw.contains("ranchu") ||
+                hw.contains("goldfish") ||
+                fp.startsWith("generic") ||
+                fp.startsWith("unknown") ||
+                fp.contains("emulator") ||
+                md.contains("emulator") ||
+                md.contains("android sdk built for") ||
+                pr.contains("sdk_gphone") ||
+                pr.contains("emulator") ||
+                pr.contains("vbox86p")
+        }
+
+        fun isSoftwareRendererDevice(): Boolean = isEmulatorBuild(
+            fingerprint = Build.FINGERPRINT.orEmpty(),
+            hardware = Build.HARDWARE.orEmpty(),
+            model = Build.MODEL.orEmpty(),
+            product = Build.PRODUCT.orEmpty(),
+        )
+
+        /** Reads live display refresh rate, low-RAM flag, battery saver, reduce-motion, and renderer state on Android. */
         fun detect(context: Context, mode: RenderQualityMode): DevicePerformanceProfile {
             val hz = readRefreshRateHz(context)
             val lowRam = isLowRam(context)
@@ -120,6 +151,7 @@ data class DevicePerformanceProfile(
                 isPowerSaveMode = powerSave,
                 sdkInt = Build.VERSION.SDK_INT,
                 isReduceMotion = reduceMotion,
+                isSoftwareRenderer = isSoftwareRendererDevice(),
             )
         }
 
