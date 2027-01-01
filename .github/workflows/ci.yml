@@ -164,7 +164,7 @@ jobs:
           set -euo pipefail
           mkdir -p smoke-artifacts
           APK_FILE="$(find apk-under-test -type f -name '*.apk' | head -n 1)"
-          emulator -avd aether_dynamic_api35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072 -cores 2 -no-snapshot-save > smoke-artifacts/emulator-boot.log 2>&1 &
+          emulator -avd aether_dynamic_api35 -no-window -no-audio -no-boot-anim -gpu guest -memory 3072 -cores 2 -no-snapshot-save > smoke-artifacts/emulator-boot.log 2>&1 &
           EMU_PID=$!
           trap 'kill $EMU_PID 2>/dev/null || true; adb emu kill 2>/dev/null || true' EXIT
           BOOT_DONE=""
@@ -208,7 +208,7 @@ jobs:
           adb logcat -c
           check_emu
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
-          sleep 6
+          sleep 8
           check_emu
           timeout 20 adb logcat -d > smoke-artifacts/emulator-logcat.txt || true
           dump_ui /sdcard/window_dump.xml smoke-artifacts/emulator-window-dump.xml
@@ -222,7 +222,7 @@ jobs:
           adb shell appops set com.aether.dynamic SYSTEM_ALERT_WINDOW allow
           check_emu
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
-          sleep 4
+          sleep 6
           dump_ui /sdcard/window_dump_start.xml smoke-artifacts/emulator-window-dump-start.xml
           COORDS="$(python3 - <<'PY'
           import re, xml.etree.ElementTree as ET
@@ -240,7 +240,7 @@ jobs:
           echo "Tapping start button at: $COORDS"
           adb logcat -c
           adb shell input tap $COORDS
-          sleep 5
+          sleep 6
           check_emu
           timeout 20 adb logcat -d > smoke-artifacts/emulator-start-logcat.txt || true
           if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-start-logcat.txt; then
@@ -273,7 +273,7 @@ jobs:
           echo "Tapping stop button at: $STOP_COORDS"
           adb logcat -c
           adb shell input tap $STOP_COORDS
-          sleep 4
+          sleep 6
           check_emu
           timeout 20 adb logcat -d > smoke-artifacts/emulator-stop-logcat.txt || true
           if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-stop-logcat.txt; then
