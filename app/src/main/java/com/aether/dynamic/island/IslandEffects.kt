@@ -124,51 +124,51 @@ fun resolveIslandPalette(
     IslandThemeStyle.OBSIDIAN_OLED -> {
         val fill = if (expanded) {
             Brush.verticalGradient(
-                listOf(Color(0xF50B0D14), Color(0xF8040508), Color(0xFC000000))
+                listOf(Color(0xF512151C), Color(0xF807090D), Color(0xFC000000))
             )
         } else {
             Brush.verticalGradient(
                 listOf(Color(0xFF000000), Color(0xFF000000))
             )
         }
-        val topRim = if (expanded) 0.24f else 0.14f
+        val topRim = if (expanded) 0.30f else 0.16f
         IslandVisualPalette(
             fillBrush = fill,
             borderBrush = Brush.verticalGradient(
                 listOf(
                     Color.White.copy(alpha = topRim),
-                    Color.White.copy(alpha = topRim * 0.34f),
-                    Color.White.copy(alpha = 0.04f),
+                    Color.White.copy(alpha = topRim * 0.28f),
+                    Color.White.copy(alpha = 0.06f),
                 )
             ),
             glowColor = if (edgeGlowEnabled) accentColor else Color.Black,
             solidFallback = Color.Black,
-            innerAmbientAlpha = if (expanded) 0.22f else 0.13f,
-            topSpecularAlpha = if (expanded) 0.24f else 0.14f,
+            innerAmbientAlpha = if (expanded) 0.15f else 0.09f,
+            topSpecularAlpha = if (expanded) 0.26f else 0.14f,
         )
     }
 
     IslandThemeStyle.DYNAMIC_GLOW -> {
         val topSheen = if (expanded) {
-            lerpColor(Color(0xF2080A10), accentColor, 0.14f)
+            lerpColor(Color(0xF210131A), accentColor, 0.10f)
         } else {
-            lerpColor(Color(0xFF000000), accentColor, 0.08f)
+            lerpColor(Color(0xFF000000), accentColor, 0.05f)
         }
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
-                listOf(topSheen, Color(0xF604050A), Color(0xFA000000))
+                listOf(topSheen, Color(0xF606080C), Color(0xFA000000))
             ),
             borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (expanded) 0.22f else 0.14f),
-                    accentColor.copy(alpha = 0.18f + 0.12f * glowPulse),
-                    Color.White.copy(alpha = 0.05f),
+                    Color.White.copy(alpha = if (expanded) 0.28f else 0.16f),
+                    accentColor.copy(alpha = 0.15f + 0.09f * glowPulse),
+                    Color.White.copy(alpha = 0.06f),
                 )
             ),
             glowColor = accentColor,
             solidFallback = Color.Black,
-            innerAmbientAlpha = if (expanded) 0.30f else 0.18f,
-            topSpecularAlpha = if (expanded) 0.26f else 0.16f,
+            innerAmbientAlpha = if (expanded) 0.21f else 0.12f,
+            topSpecularAlpha = if (expanded) 0.28f else 0.16f,
         )
     }
 
@@ -176,21 +176,21 @@ fun resolveIslandPalette(
         IslandVisualPalette(
             fillBrush = Brush.verticalGradient(
                 listOf(
-                    Color(0xEE183349),
-                    Color(0xF20A1626),
-                    Color(0xF6050B14),
+                    Color(0xE81C222E),
+                    Color(0xEE0F131C),
+                    Color(0xF4080B12),
                 )
             ),
-            borderBrush = Brush.linearGradient(
+            borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color(0xD8E6FBFF),
-                    accentColor.copy(alpha = 0.42f + 0.18f * glowPulse),
-                    Color(0x994CC9F0),
+                    Color(0x66FFFFFF),
+                    accentColor.copy(alpha = 0.24f + 0.10f * glowPulse),
+                    Color(0x24FFFFFF),
                 )
             ),
             glowColor = accentColor,
-            solidFallback = Color(0xEE0B1726),
-            innerAmbientAlpha = if (expanded) 0.28f else 0.18f,
+            solidFallback = Color(0xEE0F141D),
+            innerAmbientAlpha = if (expanded) 0.19f else 0.12f,
             topSpecularAlpha = if (expanded) 0.32f else 0.20f,
         )
     }
@@ -740,9 +740,12 @@ fun IslandContentTransition(
 }
 
 /**
- * Liquid-obsidian glass overlay rendered inside the Dynamic Island capsule:
- * adds soft activity-tinted radial ambient bloom and a crisp top-edge specular catchlight
- * so both compact pills and expanded cards have crisp optical depth.
+ * Liquid Glass 2.0 optical material overlay rendered inside the Dynamic Island capsule.
+ * Cross-app overlay note: Android isolates pixels rendered by other applications unless using
+ * unauthorized screen capture (never done here), and applying `WindowManager.blurBehindRadius`
+ * to a full-width `MATCH_PARENT` overlay window would blur the user's entire status bar.
+ * Therefore this surface applies safe, high-precision Fresnel-inspired inner rim lighting,
+ * directional specular sheen, and restrained activity-tinted ambient depth.
  */
 @Composable
 fun IslandLiquidGlassOverlay(
@@ -761,58 +764,58 @@ fun IslandLiquidGlassOverlay(
         if (!isIdle && innerAmbientAlpha > 0.005f) {
             if (expanded) {
                 val c1 = accentColor
-                val c2 = shiftHue(accentColor, 38f)
+                val c2 = shiftHue(accentColor, 26f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c1.copy(alpha = innerAmbientAlpha),
+                            c1.copy(alpha = innerAmbientAlpha * 0.85f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.16f, h * 0.10f),
-                        radius = w * 0.72f,
+                        center = Offset(w * 0.16f, h * 0.08f),
+                        radius = w * 0.68f,
                     )
                 )
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            c2.copy(alpha = innerAmbientAlpha * 0.65f),
+                            c2.copy(alpha = innerAmbientAlpha * 0.50f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.88f, h * 0.92f),
-                        radius = w * 0.62f,
+                        center = Offset(w * 0.88f, h * 0.90f),
+                        radius = w * 0.58f,
                     )
                 )
             } else {
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = innerAmbientAlpha * 0.85f),
+                            accentColor.copy(alpha = innerAmbientAlpha * 0.72f),
                             Color.Transparent,
                         ),
                         center = Offset(w * 0.14f, h * 0.5f),
-                        radius = h * 1.9f,
+                        radius = h * 1.8f,
                     )
                 )
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            shiftHue(accentColor, 30f).copy(alpha = innerAmbientAlpha * 0.55f),
+                            shiftHue(accentColor, 24f).copy(alpha = innerAmbientAlpha * 0.45f),
                             Color.Transparent,
                         ),
                         center = Offset(w * 0.88f, h * 0.5f),
-                        radius = h * 1.7f,
+                        radius = h * 1.6f,
                     )
                 )
             }
         }
 
         if (topSpecularAlpha > 0.005f) {
-            val sheenHeight = if (expanded) h * 0.28f else h * 0.42f
+            val sheenHeight = if (expanded) h * 0.24f else h * 0.40f
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = topSpecularAlpha * 0.24f),
-                        Color.White.copy(alpha = topSpecularAlpha * 0.05f),
+                        Color.White.copy(alpha = topSpecularAlpha * 0.20f),
+                        Color.White.copy(alpha = topSpecularAlpha * 0.04f),
                         Color.Transparent,
                     ),
                     startY = 0f,
@@ -820,24 +823,42 @@ fun IslandLiquidGlassOverlay(
                 ),
                 size = Size(w, sheenHeight.coerceAtLeast(1f)),
             )
-            // Fine top catchlight streak with subtle optical edge cool tint
+            // Neutral silver-white Fresnel catchlight streak along the top optical bevel
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color(0xFFD9F3FF).copy(alpha = topSpecularAlpha * 0.56f),
-                        Color.White.copy(alpha = topSpecularAlpha * 0.78f),
-                        Color(0xFFD9F3FF).copy(alpha = topSpecularAlpha * 0.52f),
+                        Color(0xFFF1F5FA).copy(alpha = topSpecularAlpha * 0.52f),
+                        Color.White.copy(alpha = topSpecularAlpha * 0.82f),
+                        Color(0xFFF1F5FA).copy(alpha = topSpecularAlpha * 0.48f),
                         Color.Transparent,
                     ),
-                    startX = w * 0.10f,
-                    endX = w * 0.90f,
+                    startX = w * 0.12f,
+                    endX = w * 0.88f,
                 ),
-                start = Offset(w * 0.10f, 1.dp.toPx()),
-                end = Offset(w * 0.90f, 1.dp.toPx()),
-                strokeWidth = 0.95.dp.toPx(),
+                start = Offset(w * 0.12f, 1.dp.toPx()),
+                end = Offset(w * 0.88f, 1.dp.toPx()),
+                strokeWidth = 0.9.dp.toPx(),
                 cap = StrokeCap.Round,
             )
+            // Subtle bottom rim reflection grounding the floating expanded capsule
+            if (expanded) {
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = topSpecularAlpha * 0.22f),
+                            Color.Transparent,
+                        ),
+                        startX = w * 0.22f,
+                        endX = w * 0.78f,
+                    ),
+                    start = Offset(w * 0.22f, h - 1.dp.toPx()),
+                    end = Offset(w * 0.78f, h - 1.dp.toPx()),
+                    strokeWidth = 0.75.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
         }
     }
 }

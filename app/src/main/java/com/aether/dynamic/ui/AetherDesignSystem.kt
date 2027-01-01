@@ -57,6 +57,18 @@ enum class LiquidGlassTier {
     FROSTED_STATIC,
 }
 
+/** Optical surface elevation tiers establishing distinct glass opacity and Fresnel rim depth. */
+enum class GlassSurfaceTier {
+    /** Recessed tiles, chips, and inner list wells inside cards. */
+    SUBTLE,
+    /** Standard content cards across Control Center tabs. */
+    STANDARD,
+    /** Prominent hero cards such as the master service header. */
+    ELEVATED,
+    /** Floating navigation chrome and detached optical overlays. */
+    FLOATING,
+}
+
 /** Pure JVM-testable optical rendering helpers for the Aether Design System. */
 @Immutable
 object AetherGlassTokens {
@@ -68,6 +80,30 @@ object AetherGlassTokens {
         sdkInt >= 33 && renderTier == RenderTier.HIGH && !isReduceMotion -> LiquidGlassTier.SHADER_BLUR
         sdkInt >= 31 && renderTier == RenderTier.HIGH -> LiquidGlassTier.RENDER_EFFECT_BLUR
         else -> LiquidGlassTier.FROSTED_STATIC
+    }
+
+    /** Returns normalized shader glaze intensity multiplier per glass surface tier. */
+    fun tierFillAlpha(tier: GlassSurfaceTier, isDark: Boolean): Float = when (tier) {
+        GlassSurfaceTier.SUBTLE -> if (isDark) 0.52f else 0.58f
+        GlassSurfaceTier.STANDARD -> if (isDark) 0.80f else 0.84f
+        GlassSurfaceTier.ELEVATED -> if (isDark) 0.96f else 0.96f
+        GlassSurfaceTier.FLOATING -> if (isDark) 1.08f else 1.05f
+    }
+
+    /** Returns Fresnel rim border alpha multiplier per glass surface tier. */
+    fun tierBorderAlpha(tier: GlassSurfaceTier, isDark: Boolean): Float = when (tier) {
+        GlassSurfaceTier.SUBTLE -> if (isDark) 0.50f else 0.55f
+        GlassSurfaceTier.STANDARD -> if (isDark) 0.82f else 0.86f
+        GlassSurfaceTier.ELEVATED -> if (isDark) 1.00f else 1.00f
+        GlassSurfaceTier.FLOATING -> if (isDark) 1.18f else 1.12f
+    }
+
+    /** Returns shadow elevation in dp per glass surface tier. */
+    fun tierElevationDp(tier: GlassSurfaceTier): Float = when (tier) {
+        GlassSurfaceTier.SUBTLE -> 0f
+        GlassSurfaceTier.STANDARD -> 10f
+        GlassSurfaceTier.ELEVATED -> 16f
+        GlassSurfaceTier.FLOATING -> 20f
     }
 
     /** Selects high-contrast foreground ink from surface relative luminance. */

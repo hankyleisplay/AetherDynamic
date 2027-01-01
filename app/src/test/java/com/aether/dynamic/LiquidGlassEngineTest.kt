@@ -3,8 +3,12 @@ package com.aether.dynamic
 import androidx.compose.ui.graphics.Color
 import com.aether.dynamic.island.RenderTier
 import com.aether.dynamic.ui.AetherGlassTokens
+import com.aether.dynamic.ui.DarkGlassPalette
+import com.aether.dynamic.ui.GlassSurfaceTier
+import com.aether.dynamic.ui.LightGlassPalette
 import com.aether.dynamic.ui.LiquidGlassTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiquidGlassEngineTest {
@@ -42,12 +46,33 @@ class LiquidGlassEngineTest {
     }
 
     @Test
+    fun glassSurfaceTierOpacityBorderAndElevationAreMonotonic() {
+        val tiers = GlassSurfaceTier.entries
+        for (isDark in listOf(false, true)) {
+            for (i in 0 until tiers.lastIndex) {
+                assertTrue(
+                    "fill alpha must increase from ${tiers[i]} to ${tiers[i + 1]} (isDark=$isDark)",
+                    AetherGlassTokens.tierFillAlpha(tiers[i + 1], isDark) > AetherGlassTokens.tierFillAlpha(tiers[i], isDark),
+                )
+                assertTrue(
+                    "border alpha must increase from ${tiers[i]} to ${tiers[i + 1]} (isDark=$isDark)",
+                    AetherGlassTokens.tierBorderAlpha(tiers[i + 1], isDark) > AetherGlassTokens.tierBorderAlpha(tiers[i], isDark),
+                )
+                assertTrue(
+                    "elevation must increase from ${tiers[i]} to ${tiers[i + 1]}",
+                    AetherGlassTokens.tierElevationDp(tiers[i + 1]) > AetherGlassTokens.tierElevationDp(tiers[i]),
+                )
+            }
+        }
+    }
+
+    @Test
     fun contrastHelperPicksReadableForegroundColor() {
         val darkInk = Color(0xFF0F172A)
         val lightInk = Color.White
         assertEquals(darkInk, AetherGlassTokens.resolveContrastColor(Color.White, darkInk, lightInk))
-        assertEquals(darkInk, AetherGlassTokens.resolveContrastColor(Color(0xFFEAF0FA), darkInk, lightInk))
-        assertEquals(lightInk, AetherGlassTokens.resolveContrastColor(Color(0xFF0F172A), darkInk, lightInk))
+        assertEquals(darkInk, AetherGlassTokens.resolveContrastColor(LightGlassPalette.bgTop, darkInk, lightInk))
+        assertEquals(lightInk, AetherGlassTokens.resolveContrastColor(DarkGlassPalette.bgTop, darkInk, lightInk))
         assertEquals(lightInk, AetherGlassTokens.resolveContrastColor(Color(0xFF007AFF), darkInk, lightInk))
     }
 }

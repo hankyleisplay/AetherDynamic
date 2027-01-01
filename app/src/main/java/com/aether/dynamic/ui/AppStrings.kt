@@ -412,6 +412,7 @@ data class AppStrings(
         IslandPhase.COMPACT -> if (isEnglish) "Compact" else "收合"
         IslandPhase.DUAL_ACTIVITY -> if (isEnglish) "Dual Split" else "雙活動分裂"
         IslandPhase.EXPANDED -> if (isEnglish) "Expanded" else "已展開"
+        IslandPhase.TRANSITIONING -> if (isEnglish) "Transitioning" else "轉場中"
     }
     val accessibilityPrivacyBanner: String get() = if (isEnglish) {
         "Privacy guarantee: Optional Accessibility is used solely for status-bar overlay depth and reading the foreground app package name for Game Mode. Screen text is never read or uploaded."
@@ -420,6 +421,10 @@ data class AppStrings(
     }
     val sandboxTapHint: String get() = if (isEnglish) "Tap the capsule to expand or collapse" else "點擊上方膠囊即可切換展開與收合"
     val idlePreviewHint: String get() = if (isEnglish) "Live idle capsule preview" else "即時待機膠囊預覽"
+    val liveAudioLabel: String get() = if (isEnglish) "Live Stream" else "即時串流"
+    val ongoingBadgeLabel: String get() = if (isEnglish) "Live" else "進行中"
+    val stopwatchRunningBadge: String get() = if (isEnglish) "Running" else "計時中"
+    val navActiveBadge: String get() = if (isEnglish) "Turn-by-turn" else "即時導航"
 
     // Dashboard & dedicated Permissions Screen (Next-Gen UI Refinement)
     val dashboardPreviewTitle: String get() = if (isEnglish) "Live Preview" else "互動預覽"

@@ -10,6 +10,7 @@ enum class IslandPhase {
     COMPACT,
     DUAL_ACTIVITY,
     EXPANDED,
+    TRANSITIONING,
 }
 
 /** Pure input snapshot for evaluating the Dynamic Island state machine. */
@@ -41,6 +42,7 @@ data class IslandEngineSnapshot(
     val shouldHideOverlay: Boolean,
     val gameModeSuppressed: Boolean,
     val compactTier: CompactWidthTier,
+    val quickReplyOpen: Boolean = false,
 )
 
 /**
@@ -82,9 +84,10 @@ object IslandEngine {
             (input.isLocked && !input.settings.showOnLockscreen) ||
             gameModeHidden
 
+        val quickReplyOpen = input.quickReplyKey != null
         val effectiveExpanded = input.expandedManual ||
             adjustedDisplay.autoExpanded ||
-            input.quickReplyKey != null
+            quickReplyOpen
 
         val phase = when {
             shouldHideOverlay -> IslandPhase.HIDDEN
@@ -103,6 +106,7 @@ object IslandEngine {
             shouldHideOverlay = shouldHideOverlay,
             gameModeSuppressed = gameActive,
             compactTier = compactTier,
+            quickReplyOpen = quickReplyOpen,
         )
     }
 }

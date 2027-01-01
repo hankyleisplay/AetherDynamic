@@ -106,7 +106,7 @@ fun LiquidGlassBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.ambientOrbPrimary.copy(alpha = if (palette.isDark) 0.62f else 0.78f),
+                            palette.ambientOrbPrimary.copy(alpha = if (palette.isDark) 0.42f else 0.38f),
                             Color.Transparent,
                         ),
                         center = Offset(w * (0.14f + drift), h * 0.09f),
@@ -116,7 +116,7 @@ fun LiquidGlassBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.46f else 0.58f),
+                            palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.30f else 0.28f),
                             Color.Transparent,
                         ),
                         center = Offset(w * (0.88f - drift), h * 0.26f),
@@ -126,7 +126,7 @@ fun LiquidGlassBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.ambientOrbTertiary.copy(alpha = if (palette.isDark) 0.36f else 0.52f),
+                            palette.ambientOrbTertiary.copy(alpha = if (palette.isDark) 0.24f else 0.24f),
                             Color.Transparent,
                         ),
                         center = Offset(w * 0.50f, h * 0.88f),
@@ -655,14 +655,14 @@ fun <T> LiquidGlassBottomBar(
                 .widthIn(max = 460.dp),
             shape = shape,
             cornerRadiusDp = 30.dp,
-            elevated = true,
+            tier = GlassSurfaceTier.FLOATING,
         ) {
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.navBarFill.copy(alpha = 0.65f))
+                    .background(palette.navBarFill.copy(alpha = 0.62f))
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
                 items.forEach { spec ->
@@ -752,14 +752,14 @@ fun <T> LiquidGlassNavRail(
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
         shape = shape,
         cornerRadiusDp = 26.dp,
-        elevated = true,
+        tier = GlassSurfaceTier.FLOATING,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .background(palette.navBarFill.copy(alpha = 0.62f))
+                .background(palette.navBarFill.copy(alpha = 0.58f))
                 .padding(horizontal = 8.dp, vertical = 14.dp),
         ) {
             Box(

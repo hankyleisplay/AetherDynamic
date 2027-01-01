@@ -34,9 +34,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Optical Liquid Glass AGSL fragment shader (API 33+).
- * Renders rounded-rectangle SDF edge refraction, Fresnel rim dispersion, and directional specular sheen
- * driven strictly by in-app geometry and scroll/press light shift — never captures other apps.
+ * Optical Liquid Glass 2.0 AGSL fragment shader (API 33+).
+ * Renders rounded-rectangle SDF edge bevel, crisp Fresnel rim falloff (`pow(rim, 1.75)`),
+ * neutral specular dispersion, and scroll/press light shifts driven strictly by in-app geometry
+ * — never captures pixels from other applications.
  */
 private const val LIQUID_GLASS_AGSL = """
 uniform float2 uSize;
@@ -44,6 +45,7 @@ uniform float uRadius;
 uniform float uLightShift;
 uniform float uPress;
 uniform float uIsDark;
+uniform float uTierAlpha;
 uniform half4 uTint;
 
 float sdRoundBox(float2 p, float2 b, float r) {
@@ -64,33 +66,35 @@ half4 main(float2 coord) {
     float normY = coord.y / max(uSize.y, 1.0);
     float normX = coord.x / max(uSize.x, 1.0);
 
-    // Optical Fresnel rim falloff near the bevel edge (thickness ~16px)
-    float rimWidth = clamp(min(uSize.x, uSize.y) * 0.14, 8.0, 22.0);
-    float rim = 1.0 - smoothstep(0.0, rimWidth, edgeDist);
-    float hairline = 1.0 - smoothstep(0.0, 2.2, edgeDist);
+    // Crisp Fresnel-inspired optical bevel falloff
+    float rimWidth = clamp(min(uSize.x, uSize.y) * 0.13, 7.0, 20.0);
+    float rawRim = 1.0 - smoothstep(0.0, rimWidth, edgeDist);
+    float rim = pow(clamp(rawRim, 0.0, 1.0), 1.75);
+    float hairline = 1.0 - smoothstep(0.0, 2.0, edgeDist);
 
-    // Directional optical light angle gently shifted by scroll position and press state
-    float lx = 0.22 + sin(uLightShift * 0.9) * 0.16;
-    float ly = 0.04 + cos(uLightShift * 0.6) * 0.06;
-    float topGlaze = smoothstep(0.46, 0.0, normY + ly * 0.25);
-    float caustic = smoothstep(0.65, 0.0, distance(float2(normX, normY), float2(lx, 0.08)));
+    // Restrained directional overhead specular shifted gently by scroll/press
+    float lx = 0.24 + sin(uLightShift * 0.85) * 0.14;
+    float ly = 0.04 + cos(uLightShift * 0.55) * 0.05;
+    float topGlaze = smoothstep(0.42, 0.0, normY + ly * 0.22);
+    float caustic = smoothstep(0.62, 0.0, distance(float2(normX, normY), float2(lx, 0.06)));
 
-    // Subtle cool/warm optical dispersion at the top-left vs bottom-right refraction edge
-    float diag = clamp((1.0 - normY) * 0.65 + (1.0 - normX) * 0.35, 0.0, 1.0);
-    half3 coolRefract = half3(0.72, 0.90, 1.0);
-    half3 warmRefract = half3(0.95, 0.97, 1.0);
-    half3 specColor = mix(warmRefract, coolRefract, half(diag));
+    // Neutral silver-white specular dispersion (no heavy blue/purple wash)
+    float diag = clamp((1.0 - normY) * 0.68 + (1.0 - normX) * 0.32, 0.0, 1.0);
+    half3 coolNeutral = half3(0.94, 0.96, 1.0);
+    half3 warmNeutral = half3(0.99, 0.99, 1.0);
+    half3 specColor = mix(warmNeutral, coolNeutral, half(diag));
 
-    float pressBoost = 1.0 + uPress * 0.35;
-    float darkScale = uIsDark > 0.5 ? 1.0 : 0.72;
+    float pressBoost = 1.0 + uPress * 0.34;
+    float modeScale = (uIsDark > 0.5 ? 0.96 : 0.70) * clamp(uTierAlpha, 0.45, 1.25);
 
-    float coreAlpha = uIsDark > 0.5 ? 0.05 : 0.12;
-    float rimAlpha = rim * (0.14 + 0.08 * diag) * darkScale * pressBoost;
-    float lineAlpha = hairline * (0.28 + 0.22 * diag) * (uIsDark > 0.5 ? 1.0 : 0.95) * pressBoost;
-    float glazeAlpha = (topGlaze * 0.12 + caustic * 0.08) * darkScale * pressBoost;
+    float coreAlpha = (uIsDark > 0.5 ? 0.03 : 0.07) * clamp(uTierAlpha, 0.45, 1.25);
+    float rimAlpha = rim * (0.14 + 0.07 * diag) * modeScale * pressBoost;
+    float lineAlpha = hairline * (0.28 + 0.22 * diag) * (uIsDark > 0.5 ? 0.98 : 0.90) * pressBoost;
+    float glazeAlpha = (topGlaze * 0.11 + caustic * 0.06) * modeScale * pressBoost;
 
-    half3 rgb = specColor * half(rimAlpha + lineAlpha + glazeAlpha) + uTint.rgb * half(coreAlpha + rim * 0.08);
-    half a = half(clamp(coreAlpha + rimAlpha + lineAlpha + glazeAlpha, 0.0, 0.55));
+    half tintWeight = half(clamp(uTint.a, 0.0, 0.28));
+    half3 rgb = specColor * half(rimAlpha + lineAlpha + glazeAlpha) + uTint.rgb * tintWeight * half(coreAlpha + rim * 0.10);
+    half a = half(clamp(coreAlpha + rimAlpha + lineAlpha + glazeAlpha, 0.0, 0.48));
     return half4(rgb, a);
 }
 """
@@ -117,6 +121,7 @@ private object LiquidGlassShaderApi33 {
         lightShift: Float,
         pressFraction: Float,
         isDark: Boolean,
+        tierAlpha: Float,
         tint: Color,
     ): ShaderBrush? = runCatching {
         shader.setFloatUniform("uSize", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
@@ -124,17 +129,18 @@ private object LiquidGlassShaderApi33 {
         shader.setFloatUniform("uLightShift", lightShift)
         shader.setFloatUniform("uPress", pressFraction.coerceIn(0f, 1f))
         shader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+        shader.setFloatUniform("uTierAlpha", tierAlpha)
         shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)
         ShaderBrush(shader)
     }.getOrNull()
 }
 
 /**
- * Core reusable optical glass primitive supporting:
- * - Real API 31+ `RenderEffect` backdrop blur over internal ambient refraction light wells
- * - Real API 33+ AGSL `RuntimeShader` Fresnel edge refraction & scroll/press specular shift
- * - Crisp multi-layer `FROSTED_STATIC` fallback for API 29–30, Balanced/Eco, Reduce Motion, or software GPUs
- * - Multi-layer shadows and physical spring press compression
+ * Core reusable Liquid Glass 2.0 optical surface primitive supporting:
+ * - Real API 31+ `RenderEffect` blur over internal optical refraction wells
+ * - Real API 33+ AGSL `RuntimeShader` Fresnel edge bevel & neutral specular shift
+ * - Crisp multi-layer `FROSTED_STATIC` fast path for API 29–30, Balanced/Eco, Reduce Motion, or software GPUs
+ * - Zero idle `graphicsLayer` RenderNodes at rest and distinct [GlassSurfaceTier] opacity hierarchy
  */
 @Composable
 fun LiquidGlassSurface(
@@ -142,6 +148,7 @@ fun LiquidGlassSurface(
     shape: Shape = AetherShapes.card,
     cornerRadiusDp: Dp = 24.dp,
     elevated: Boolean = false,
+    tier: GlassSurfaceTier = if (elevated) GlassSurfaceTier.ELEVATED else GlassSurfaceTier.STANDARD,
     accentTint: Color? = null,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -171,12 +178,23 @@ fun LiquidGlassSurface(
     } else {
         0f
     }
-    val pressScale = if (animatePress) (1f - 0.028f * pressFraction) else 1f
+    val pressScale = if (animatePress) (1f - 0.026f * pressFraction) else 1f
 
-    val resolvedTint = accentTint ?: palette.accent
-    val shadowElev = if (elevated) AetherElevation.floating else AetherElevation.card
-    val blurRadiusPx = remember(density, elevated) {
-        with(density) { (if (elevated) 14.dp else 10.dp).toPx() }
+    val tierFillScale = AetherGlassTokens.tierFillAlpha(tier, palette.isDark)
+    val tierBorderScale = AetherGlassTokens.tierBorderAlpha(tier, palette.isDark)
+    val shadowElev = AetherGlassTokens.tierElevationDp(tier).dp
+    val shaderTint = remember(accentTint) {
+        accentTint?.copy(alpha = 0.22f) ?: Color(0f, 0f, 0f, 0f)
+    }
+
+    val blurRadiusPx = remember(density, tier) {
+        val dpVal = when (tier) {
+            GlassSurfaceTier.SUBTLE -> 6.dp
+            GlassSurfaceTier.STANDARD -> 10.dp
+            GlassSurfaceTier.ELEVATED -> 14.dp
+            GlassSurfaceTier.FLOATING -> 18.dp
+        }
+        with(density) { dpVal.toPx() }
     }
     val cornerRadiusPx = remember(density, cornerRadiusDp) {
         with(density) { cornerRadiusDp.toPx() }
@@ -201,13 +219,28 @@ fun LiquidGlassSurface(
     }
 
     val useRichLayers = blurEffect != null || runtimeShader != null
+    val topFillColor = palette.glassFillTop.copy(
+        alpha = (palette.glassFillTop.alpha * tierFillScale).coerceIn(0.10f, 0.98f),
+    )
+    val bottomFillColor = palette.glassFillBottom.copy(
+        alpha = (palette.glassFillBottom.alpha * tierFillScale).coerceIn(0.08f, 0.96f),
+    )
     val borderBrush = Brush.verticalGradient(
         colors = listOf(
-            if (accentTint != null) accentTint.copy(alpha = if (palette.isDark) 0.45f else 0.38f)
-            else palette.glassBorderTop,
-            palette.glassBorderBottom,
+            if (accentTint != null) {
+                accentTint.copy(alpha = (if (palette.isDark) 0.42f else 0.34f) * tierBorderScale.coerceAtMost(1.1f))
+            } else {
+                palette.glassBorderTop.copy(alpha = (palette.glassBorderTop.alpha * tierBorderScale).coerceIn(0.08f, 0.98f))
+            },
+            palette.glassBorderBottom.copy(alpha = (palette.glassBorderBottom.alpha * tierBorderScale).coerceIn(0.04f, 0.55f)),
         ),
     )
+    val borderWidth = when (tier) {
+        GlassSurfaceTier.SUBTLE -> 0.75.dp
+        GlassSurfaceTier.STANDARD -> 0.9.dp
+        GlassSurfaceTier.ELEVATED -> 1.05.dp
+        GlassSurfaceTier.FLOATING -> 1.15.dp
+    }
 
     Box(
         modifier = modifier
@@ -221,14 +254,20 @@ fun LiquidGlassSurface(
                     Modifier
                 },
             )
-            .shadow(
-                elevation = if (palette.isDark) shadowElev else shadowElev * 0.85f,
-                shape = shape,
-                ambientColor = palette.glassShadowColor,
-                spotColor = if (accentTint != null && !palette.isDark) {
-                    accentTint.copy(alpha = 0.24f)
+            .then(
+                if (shadowElev > 0.dp) {
+                    Modifier.shadow(
+                        elevation = if (palette.isDark) shadowElev else shadowElev * 0.80f,
+                        shape = shape,
+                        ambientColor = palette.glassShadowColor,
+                        spotColor = if (accentTint != null && !palette.isDark) {
+                            accentTint.copy(alpha = 0.20f)
+                        } else {
+                            palette.glassShadowColor
+                        },
+                    )
                 } else {
-                    palette.glassShadowColor
+                    Modifier
                 },
             )
             .clip(shape)
@@ -238,21 +277,21 @@ fun LiquidGlassSurface(
                     Modifier
                         .background(
                             brush = Brush.verticalGradient(
-                                colors = listOf(palette.glassFillTop, palette.glassFillBottom),
+                                colors = listOf(topFillColor, bottomFillColor),
                             ),
                         )
                         .border(
-                            width = if (elevated) 1.15.dp else 0.9.dp,
+                            width = borderWidth,
                             brush = borderBrush,
                             shape = shape,
                         )
                         .drawBehind {
-                            val glazeH = (size.height * 0.36f).coerceAtMost(96.dp.toPx())
+                            val glazeH = (size.height * 0.34f).coerceAtMost(88.dp.toPx())
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         palette.glassSpecularTop.copy(
-                                            alpha = (palette.glassSpecularTop.alpha * (1f + pressFraction * 0.3f)).coerceAtMost(1f),
+                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.28f)).coerceAtMost(0.92f),
                                         ),
                                         Color.Transparent,
                                     ),
@@ -279,7 +318,7 @@ fun LiquidGlassSurface(
             ),
     ) {
         if (useRichLayers) {
-            // Layer 1: Internal optical refraction blur bed (never captures outside apps)
+            // Layer 1: Neutral internal optical refraction blur bed (never captures outside apps)
             if (blurEffect != null) {
                 Box(
                     modifier = Modifier
@@ -290,28 +329,41 @@ fun LiquidGlassSurface(
                             val h = size.height
                             drawRect(
                                 brush = Brush.verticalGradient(
-                                    listOf(palette.glassFillTop, palette.glassFillBottom),
+                                    listOf(topFillColor, bottomFillColor),
                                 ),
                             )
-                            val shiftX = kotlin.math.sin(lightShift.toDouble()).toFloat() * 0.14f
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        resolvedTint.copy(alpha = if (palette.isDark) 0.18f else 0.11f),
-                                        Color.Transparent,
+                            val shiftX = kotlin.math.sin(lightShift.toDouble()).toFloat() * 0.12f
+                            if (accentTint != null) {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accentTint.copy(alpha = if (palette.isDark) 0.14f else 0.08f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(w * (0.20f + shiftX), h * 0.14f),
+                                        radius = w.coerceAtLeast(h) * 0.80f,
                                     ),
-                                    center = Offset(w * (0.20f + shiftX), h * 0.14f),
-                                    radius = w.coerceAtLeast(h) * 0.85f,
-                                ),
-                            )
+                                )
+                            } else {
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = if (palette.isDark) 0.05f else 0.20f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(w * (0.22f + shiftX), h * 0.08f),
+                                        radius = w.coerceAtLeast(h) * 0.72f,
+                                    ),
+                                )
+                            }
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.22f else 0.20f),
+                                        palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
                                         Color.Transparent,
                                     ),
                                     center = Offset(w * (0.86f - shiftX), h * 0.88f),
-                                    radius = w.coerceAtLeast(h) * 0.72f,
+                                    radius = w.coerceAtLeast(h) * 0.68f,
                                 ),
                             )
                         },
@@ -322,13 +374,13 @@ fun LiquidGlassSurface(
                         .matchParentSize()
                         .background(
                             brush = Brush.verticalGradient(
-                                colors = listOf(palette.glassFillTop, palette.glassFillBottom),
+                                colors = listOf(topFillColor, bottomFillColor),
                             ),
                         ),
                 )
             }
 
-            // Layer 2: AGSL RuntimeShader optical bevel & specular refraction (API 33+ High)
+            // Layer 2: AGSL RuntimeShader optical bevel & neutral Fresnel refraction (API 33+ High)
             if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Box(
                     modifier = Modifier
@@ -342,7 +394,8 @@ fun LiquidGlassSurface(
                                 lightShift = lightShift,
                                 pressFraction = pressFraction,
                                 isDark = palette.isDark,
-                                tint = resolvedTint,
+                                tierAlpha = tierFillScale,
+                                tint = shaderTint,
                             )
                             onDrawBehind {
                                 if (brush != null) {
@@ -356,12 +409,12 @@ fun LiquidGlassSurface(
                     modifier = Modifier
                         .matchParentSize()
                         .drawBehind {
-                            val glazeH = (size.height * 0.36f).coerceAtMost(96.dp.toPx())
+                            val glazeH = (size.height * 0.34f).coerceAtMost(88.dp.toPx())
                             drawRect(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         palette.glassSpecularTop.copy(
-                                            alpha = (palette.glassSpecularTop.alpha * (1f + pressFraction * 0.3f)).coerceAtMost(1f),
+                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.28f)).coerceAtMost(0.92f),
                                         ),
                                         Color.Transparent,
                                     ),
@@ -378,7 +431,7 @@ fun LiquidGlassSurface(
                 modifier = Modifier
                     .matchParentSize()
                     .border(
-                        width = if (elevated) 1.15.dp else 0.9.dp,
+                        width = borderWidth,
                         brush = borderBrush,
                         shape = shape,
                     ),
