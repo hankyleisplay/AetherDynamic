@@ -2,9 +2,14 @@ package com.aether.dynamic
 
 import com.aether.dynamic.island.AnimationStyle
 import com.aether.dynamic.island.AppLanguage
+import com.aether.dynamic.island.AppThemeMode
+import com.aether.dynamic.island.GameModeAction
 import com.aether.dynamic.island.IdleStyle
+import com.aether.dynamic.island.IslandPhase
 import com.aether.dynamic.island.IslandThemeStyle
 import com.aether.dynamic.island.PersistenceMode
+import com.aether.dynamic.island.RenderQualityMode
+import com.aether.dynamic.island.RenderTier
 import com.aether.dynamic.ui.AppStrings
 import com.aether.dynamic.ui.Strings
 import com.aether.dynamic.ui.isEnglishActive
@@ -51,6 +56,35 @@ class AppStringsTest {
         assertNotEquals(en.cdFavorite, zh.cdFavorite)
         assertNotEquals(en.cdRepeat, zh.cdRepeat)
         assertNotEquals(en.cdAudioOutput, zh.cdAudioOutput)
+
+        fun assertDistinct(label: String, enVal: String, zhVal: String) {
+            assertTrue("$label (EN) blank", enVal.isNotBlank())
+            assertTrue("$label (ZH) blank", zhVal.isNotBlank())
+            assertNotEquals("$label must differ between EN and ZH", enVal, zhVal)
+        }
+
+        AppThemeMode.entries.forEach { assertDistinct("appThemeLabel($it)", en.appThemeLabel(it), zh.appThemeLabel(it)) }
+        RenderQualityMode.entries.forEach {
+            assertDistinct("renderQualityLabel($it)", en.renderQualityLabel(it), zh.renderQualityLabel(it))
+            assertDistinct("renderQualityDesc($it)", en.renderQualityDesc(it), zh.renderQualityDesc(it))
+        }
+        RenderTier.entries.forEach { assertDistinct("renderTierLabel($it)", en.renderTierLabel(it), zh.renderTierLabel(it)) }
+        GameModeAction.entries.forEach { assertDistinct("gameModeActionLabel($it)", en.gameModeActionLabel(it), zh.gameModeActionLabel(it)) }
+        IslandPhase.entries.forEach { assertDistinct("phaseLabel($it)", en.phaseLabel(it), zh.phaseLabel(it)) }
+
+        assertTrue(en.displayRefreshBadge(120).contains("120"))
+        assertTrue(zh.displayRefreshBadge(120).contains("120"))
+        assertDistinct(
+            "renderTierStatusLine",
+            en.renderTierStatusLine(RenderTier.HIGH, powerSave = false, lowRam = false),
+            zh.renderTierStatusLine(RenderTier.HIGH, powerSave = false, lowRam = false),
+        )
+        assertDistinct("gameModePackagesButton", en.gameModePackagesButton(3), zh.gameModePackagesButton(3))
+        assertDistinct("importSuccessWithWarningsMsg", en.importSuccessWithWarningsMsg(2), zh.importSuccessWithWarningsMsg(2))
+        assertDistinct("importFailedMsg", en.importFailedMsg("bad"), zh.importFailedMsg("bad"))
+        assertDistinct("accessibilityPrivacyBanner", en.accessibilityPrivacyBanner, zh.accessibilityPrivacyBanner)
+        assertDistinct("sandboxTapHint", en.sandboxTapHint, zh.sandboxTapHint)
+        assertDistinct("idlePreviewHint", en.idlePreviewHint, zh.idlePreviewHint)
     }
 
     @Test
@@ -107,6 +141,22 @@ class AppStringsTest {
             IdleStyle.entries.forEach {
                 checkText("$lang.idleStyleLabel(${it.name})", pack.idleStyleLabel(it))
                 checkText("enum.${it.name}.label", it.label)
+            }
+            AppThemeMode.entries.forEach {
+                checkText("$lang.appThemeLabel(${it.name})", pack.appThemeLabel(it))
+            }
+            RenderQualityMode.entries.forEach {
+                checkText("$lang.renderQualityLabel(${it.name})", pack.renderQualityLabel(it))
+                checkText("$lang.renderQualityDesc(${it.name})", pack.renderQualityDesc(it))
+            }
+            RenderTier.entries.forEach {
+                checkText("$lang.renderTierLabel(${it.name})", pack.renderTierLabel(it))
+            }
+            GameModeAction.entries.forEach {
+                checkText("$lang.gameModeActionLabel(${it.name})", pack.gameModeActionLabel(it))
+            }
+            IslandPhase.entries.forEach {
+                checkText("$lang.phaseLabel(${it.name})", pack.phaseLabel(it))
             }
         }
 
