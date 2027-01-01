@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -132,6 +133,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aether.dynamic.ui.AetherGlassTokens
 import com.aether.dynamic.ui.AppStrings
 import com.aether.dynamic.ui.Strings
 import com.aether.dynamic.ui.isEnglishActive
@@ -1867,37 +1869,64 @@ private fun ExpandedIslandBody(
             )
         }
 
-        // 多活動分頁指示圓點（超過兩項活動時輔助呈現順序）
+        // 多活動分頁指示圓點與計數膠囊（超過兩項活動時輔助呈現順序）
         if (displayState.allItems.size > 2) {
+            val perf = LocalIslandPerformanceProfile.current
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),
             ) {
-                displayState.allItems.forEachIndexed { idx, it ->
-                    val selected = idx == displayState.selectedIndex
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (selected) 16.dp else 5.dp,
-                        animationSpec = IslandMotionEngine.animationSpec(
-                            style = settings.animationStyle,
-                            kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
-                        ),
-                        label = "dotW$idx",
-                    )
-                    Box(
-                        Modifier
-                            .width(dotWidth.coerceAtLeast(2.dp))
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) Color(it.accentColor)
-                                else Color.White.copy(alpha = 0.25f)
-                            )
-                            .clickable { onSelectIndex(idx) }
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    displayState.allItems.forEachIndexed { idx, it ->
+                        val selected = idx == displayState.selectedIndex
+                        val dotAccent = remember(it.accentColor) {
+                            AetherGlassTokens.ensureDarkSurfaceTextColor(Color(it.accentColor))
+                        }
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (selected) 18.dp else 5.dp,
+                            animationSpec = IslandMotionEngine.animationSpec(
+                                style = settings.animationStyle,
+                                kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+                                stiffnessScale = perf.springStiffnessScale,
+                                reduceMotion = perf.isReduceMotion,
+                            ),
+                            label = "dotW$idx",
+                        )
+                        Box(
+                            Modifier
+                                .width(dotWidth.coerceAtLeast(2.dp))
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) dotAccent
+                                    else Color.White.copy(alpha = 0.24f)
+                                )
+                                .clickable { onSelectIndex(idx) }
+                        )
+                    }
                 }
+                Text(
+                    text = "${displayState.selectedIndex + 1}/${displayState.allItems.size}",
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.62f),
+                        lineHeightMultiplier = 1.1f,
+                        tabularNums = true,
+                    ),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                )
             }
         }
     }
@@ -1910,6 +1939,7 @@ private fun DualActivityExpandedHeader(
     strings: AppStrings,
     onSelectIndex: (Int) -> Unit,
 ) {
+    val perf = LocalIslandPerformanceProfile.current
     val shown = remember(items, selectedIndex) {
         val primaryIdx = selectedIndex.coerceIn(0, items.lastIndex)
         val secondaryIdx = (primaryIdx + 1) % items.size
@@ -1917,13 +1947,30 @@ private fun DualActivityExpandedHeader(
         else listOf(primaryIdx to items[primaryIdx], secondaryIdx to items[secondaryIdx])
     }
     Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+            .padding(3.dp),
     ) {
         shown.forEach { (idx, entry) ->
             val selected = idx == selectedIndex
-            val entryAccent = Color(entry.accentColor)
+            val entryAccent = remember(entry.accentColor) {
+                AetherGlassTokens.ensureDarkSurfaceTextColor(Color(entry.accentColor))
+            }
+            val chipBg by animateColorAsState(
+                targetValue = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                animationSpec = if (perf.isReduceMotion) snap() else tween(durationMillis = 160),
+                label = "dualSegBg$idx",
+            )
+            val chipBorder by animateColorAsState(
+                targetValue = if (selected) entryAccent.copy(alpha = 0.48f) else Color.Transparent,
+                animationSpec = if (perf.isReduceMotion) snap() else tween(durationMillis = 160),
+                label = "dualSegBorder$idx",
+            )
             val icon = when (entry) {
                 is IslandItem.MusicItem -> Icons.Filled.MusicNote
                 is IslandItem.NotificationItem -> Icons.Filled.Notifications
@@ -1967,16 +2014,13 @@ private fun DualActivityExpandedHeader(
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (selected) Color.White.copy(alpha = 0.16f)
-                        else Color.White.copy(alpha = 0.06f)
-                    )
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(chipBg)
                     .border(
                         width = 0.75.dp,
-                        color = if (selected) entryAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
-                        shape = CircleShape,
+                        color = chipBorder,
+                        shape = RoundedCornerShape(13.dp),
                     )
                     .clickable { onSelectIndex(idx) }
                     .padding(horizontal = 10.dp),
@@ -2043,11 +2087,12 @@ private fun MusicExpanded(
         AudioOutputType.SPEAKER_CAST -> Icons.Filled.Cast
         AudioOutputType.PHONE -> Icons.Filled.Smartphone
     }
+    val perf = LocalIslandPerformanceProfile.current
 
-    // Top row: Squircle artwork + Track metadata + Audio Output Device Pill (+ extra action chips)
+    // Top row: Artwork + generous two-line track title row alongside compact waveform, then artist/output/extra row
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
@@ -2058,7 +2103,7 @@ private fun MusicExpanded(
                 }
                 .shadow(
                     elevation = 14.dp,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(15.dp),
                     ambientColor = accent.copy(alpha = 0.42f),
                     spotColor = accent.copy(alpha = 0.48f),
                 )
@@ -2067,8 +2112,8 @@ private fun MusicExpanded(
             ArtworkAvatar(
                 bitmap = media.art,
                 fallbackIcon = media.appIcon,
-                size = 62.dp,
-                cornerRadius = 16.dp,
+                size = 56.dp,
+                cornerRadius = 15.dp,
                 rotating = settings.rotatingArtwork && media.isPlaying,
                 accentColor = accent,
                 strings = strings,
@@ -2076,98 +2121,102 @@ private fun MusicExpanded(
             )
         }
         Column(
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier
-                .weight(1f)
-                .clickable { onOpenApp() },
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.weight(1f),
         ) {
-            Text(
-                text = media.title.ifBlank { strings.unknownTrack },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = islandTextStyle(
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    lineHeightMultiplier = 1.24f,
-                ),
-            )
-            Text(
-                text = listOf(media.artist, media.appLabel)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = islandTextStyle(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.78f),
-                    lineHeightMultiplier = 1.22f,
-                ),
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Audio output device pill + live micro waveform
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                    .clickable(onClick = onOpenAudioOutput)
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = outputIcon,
-                    contentDescription = strings.cdAudioOutput,
-                    tint = if (media.outputDeviceType == AudioOutputType.BLUETOOTH) {
-                        shiftHue(accent, 18f)
-                    } else {
-                        Color.White.copy(alpha = 0.92f)
-                    },
-                    modifier = Modifier.size(13.dp),
-                )
                 Text(
-                    text = outputLabel,
-                    maxLines = 1,
-                    softWrap = false,
+                    text = media.title.ifBlank { strings.unknownTrack },
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = islandTextStyle(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.94f),
-                        lineHeightMultiplier = 1.15f,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        lineHeightMultiplier = 1.24f,
                     ),
-                    modifier = Modifier.widthIn(max = 88.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenApp() },
+                )
+                IslandWaveform(
+                    playing = media.isPlaying,
+                    accentColor = accent,
+                    multicolor = settings.multicolorVisualizer,
+                    scale = 0.92f,
+                    barHeightDp = 13f,
+                    allowMotion = perf.allowWaveformMotion,
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
+                Text(
+                    text = listOf(media.artist, media.appLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.78f),
+                        lineHeightMultiplier = 1.20f,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onOpenApp() },
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                        .clickable(onClick = onOpenAudioOutput)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = outputIcon,
+                        contentDescription = strings.cdAudioOutput,
+                        tint = if (media.outputDeviceType == AudioOutputType.BLUETOOTH) {
+                            shiftHue(accent, 18f)
+                        } else {
+                            Color.White.copy(alpha = 0.92f)
+                        },
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = outputLabel,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        style = islandTextStyle(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.94f),
+                            lineHeightMultiplier = 1.12f,
+                        ),
+                        modifier = Modifier.widthIn(max = 96.dp),
+                    )
+                }
                 flanking.extra.forEach { extra ->
                     MediaFlankActionButton(
                         action = extra,
                         accent = accent,
                         strings = strings,
-                        size = 26.dp,
-                        iconSize = 15.dp,
+                        size = 24.dp,
+                        iconSize = 14.dp,
                         onClick = { onMediaCustomAction(extra) },
                     )
                 }
-                val perf = LocalIslandPerformanceProfile.current
-                IslandWaveform(
-                    playing = media.isPlaying,
-                    accentColor = accent,
-                    multicolor = settings.multicolorVisualizer,
-                    scale = 1.05f,
-                    barHeightDp = 14f,
-                    allowMotion = perf.allowWaveformMotion,
-                )
             }
         }
     }
@@ -2559,7 +2608,7 @@ private fun NotificationExpanded(
                 style = islandTextStyle(
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = accent.copy(alpha = 0.92f),
+                    color = AetherGlassTokens.ensureDarkSurfaceTextColor(accent).copy(alpha = 0.96f),
                     lineHeightMultiplier = 1.20f,
                 ),
             )
@@ -2677,9 +2726,9 @@ private fun NotificationExpanded(
                 ActionPillButton(
                     text = action.title,
                     icon = if (action.hasRemoteInput) Icons.AutoMirrored.Filled.Reply else null,
-                    background = if (action.hasRemoteInput) AetherBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
-                    tint = if (action.hasRemoteInput) Color(0xFF64B5FF) else Color.White,
-                    borderColor = if (action.hasRemoteInput) Color(0xFF64B5FF).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.16f),
+                    background = if (action.hasRemoteInput) AetherBlue.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.17f),
+                    tint = if (action.hasRemoteInput) Color(0xFFEAF5FF) else Color(0xFFF6F8FC),
+                    borderColor = if (action.hasRemoteInput) Color(0xFF7BC0FF).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.26f),
                     modifier = if (visibleActions.size == 1) {
                         Modifier.widthIn(min = 108.dp, max = 180.dp)
                     } else {
@@ -3167,6 +3216,9 @@ private fun DownloadExpanded(
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
     val accent = Color(activity.accentColor)
+    val readableAccent = remember(activity.accentColor) {
+        AetherGlassTokens.ensureDarkSurfaceTextColor(accent)
+    }
     val hasDeterminate = activity.progressMax > 0 && !activity.progressIndeterminate
     val fraction = if (hasDeterminate) {
         (activity.progress.toFloat() / activity.progressMax.toFloat()).coerceIn(0f, 1f)
@@ -3183,7 +3235,7 @@ private fun DownloadExpanded(
             avatar = activity.appIcon,
             fallback = Icons.Filled.Download,
             size = 40.dp,
-            tint = accent,
+            tint = readableAccent,
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -3222,7 +3274,7 @@ private fun DownloadExpanded(
                 style = islandTextStyle(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = accent,
+                    color = readableAccent,
                     lineHeightMultiplier = 1.15f,
                     tabularNums = true,
                 ),
@@ -3232,7 +3284,7 @@ private fun DownloadExpanded(
     if (hasDeterminate) {
         LinearProgressIndicator(
             progress = { fraction },
-            color = accent,
+            color = readableAccent,
             trackColor = Color.White.copy(alpha = 0.14f),
             modifier = Modifier
                 .fillMaxWidth()
@@ -3402,6 +3454,9 @@ private fun PersistentActivityExpanded(
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
+    val readableBadge = remember(badgeColor) {
+        AetherGlassTokens.ensureDarkSurfaceTextColor(badgeColor)
+    }
     val elapsedMs = if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
         (nowMillis - activity.baseTimeMillis).coerceAtLeast(0L)
     } else 0L
@@ -3417,7 +3472,7 @@ private fun PersistentActivityExpanded(
             avatar = activity.largeIcon ?: activity.appIcon,
             fallback = Icons.Filled.NotificationsActive,
             size = 44.dp,
-            tint = badgeColor,
+            tint = readableBadge,
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -3428,7 +3483,7 @@ private fun PersistentActivityExpanded(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PulsingLiveDot(
-                    color = badgeColor,
+                    color = readableBadge,
                     size = 6.dp,
                     active = true,
                     allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
@@ -3440,7 +3495,7 @@ private fun PersistentActivityExpanded(
                     style = islandTextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = badgeColor,
+                        color = readableBadge,
                         lineHeightMultiplier = 1.15f,
                     ),
                 )
@@ -3494,9 +3549,9 @@ private fun PersistentActivityExpanded(
             ActionPillButton(
                 text = act.title,
                 icon = null,
-                background = badgeColor.copy(alpha = 0.20f),
-                tint = badgeColor,
-                borderColor = badgeColor.copy(alpha = 0.40f),
+                background = readableBadge.copy(alpha = 0.24f),
+                tint = readableBadge,
+                borderColor = readableBadge.copy(alpha = 0.48f),
                 modifier = Modifier.weight(1f),
                 onClick = { onTriggerAction(act) },
             )
@@ -3504,8 +3559,9 @@ private fun PersistentActivityExpanded(
         ActionPillButton(
             text = strings.openButton,
             icon = Icons.AutoMirrored.Filled.OpenInNew,
-            background = Color.White.copy(alpha = 0.12f),
-            tint = Color.White,
+            background = Color.White.copy(alpha = 0.17f),
+            tint = Color(0xFFF6F8FC),
+            borderColor = Color.White.copy(alpha = 0.26f),
             modifier = if (actions.isEmpty()) {
                 Modifier.widthIn(min = 104.dp, max = 168.dp)
             } else {
@@ -4176,7 +4232,7 @@ private fun ActionPillButton(
     background: Color,
     tint: Color,
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+    padding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
     borderColor: Color = Color.White.copy(alpha = 0.18f),
     onClick: () -> Unit,
 ) {
@@ -4232,7 +4288,7 @@ private fun ActionPillButton(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
             style = islandTextStyle(
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
                 lineHeightMultiplier = 1.18f,

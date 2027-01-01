@@ -226,7 +226,8 @@ class DynamicNotificationListener : NotificationListenerService() {
             else -> BitmapUtils.extractVibrantColor(appIcon, 0xFF22D3EE.toInt())
         }
         val accentColor = if (notification.color != Notification.COLOR_DEFAULT && notification.color != 0) {
-            (0xFF shl 24) or (notification.color and 0x00FFFFFF)
+            val rawArgb = (0xFF shl 24) or (notification.color and 0x00FFFFFF)
+            com.aether.dynamic.ui.AetherGlassTokens.ensureDarkSurfaceTextArgb(rawArgb, minLuminance = 0.36f)
         } else {
             fallbackAccent
         }

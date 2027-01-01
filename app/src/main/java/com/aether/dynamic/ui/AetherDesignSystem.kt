@@ -112,6 +112,55 @@ object AetherGlassTokens {
         darkText: Color,
         lightText: Color,
     ): Color = if (surfaceColor.luminance() > 0.48f) darkText else lightText
+
+    /**
+     * Lifts overly dark notification/app accent colors (e.g. deep purples or navies) toward
+     * white in sRGB until their relative WCAG luminance reaches [minLuminance] so text and
+     * icons remain crisply legible on dark obsidian/glass surfaces.
+     */
+    fun ensureDarkSurfaceTextArgb(argb: Int, minLuminance: Float = 0.36f): Int {
+        val alpha = (argb ushr 24) and 0xFF
+        val safeAlpha = if (alpha == 0) 0xFF else alpha
+        val r0 = ((argb ushr 16) and 0xFF) / 255f
+        val g0 = ((argb ushr 8) and 0xFF) / 255f
+        val b0 = (argb and 0xFF) / 255f
+        if (relativeLuminance(r0, g0, b0) >= minLuminance) {
+            return (safeAlpha shl 24) or (argb and 0x00FFFFFF)
+        }
+        var lo = 0f
+        var hi = 1f
+        repeat(16) {
+            val mid = (lo + hi) * 0.5f
+            val r = r0 + (1f - r0) * mid
+            val g = g0 + (1f - g0) * mid
+            val b = b0 + (1f - b0) * mid
+            if (relativeLuminance(r, g, b) < minLuminance) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        val t = hi
+        val rOut = ((r0 + (1f - r0) * t) * 255f).toInt().coerceIn(0, 255)
+        val gOut = ((g0 + (1f - g0) * t) * 255f).toInt().coerceIn(0, 255)
+        val bOut = ((b0 + (1f - b0) * t) * 255f).toInt().coerceIn(0, 255)
+        return (safeAlpha shl 24) or (rOut shl 16) or (gOut shl 8) or bOut
+    }
+
+    /** Compose Color overload delegating to [ensureDarkSurfaceTextArgb]. */
+    fun ensureDarkSurfaceTextColor(color: Color, minLuminance: Float = 0.36f): Color {
+        val a = (color.alpha * 255f).toInt().coerceIn(0, 255)
+        val r = (color.red * 255f).toInt().coerceIn(0, 255)
+        val g = (color.green * 255f).toInt().coerceIn(0, 255)
+        val b = (color.blue * 255f).toInt().coerceIn(0, 255)
+        val argb = (a shl 24) or (r shl 16) or (g shl 8) or b
+        return Color(ensureDarkSurfaceTextArgb(argb, minLuminance))
+    }
+
+    private fun relativeLuminance(r: Float, g: Float, b: Float): Float {
+        fun lin(c: Float): Float = if (c <= 0.04045f) c / 12.92f else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+        return 0.2126f * lin(r) + 0.7152f * lin(g) + 0.0722f * lin(b)
+    }
 }
 
 /** Motion physics tokens honoring display refresh rate and system Reduce Motion setting. */
