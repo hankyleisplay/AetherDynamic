@@ -476,6 +476,8 @@ object DeviceCutoutDetector {
         }
         if (fromInsets > 0) return fromInsets
 
+        @Suppress("DiscouragedApi")
+        @android.annotation.SuppressLint("InternalInsetResource", "DiscouragedApi")
         val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (resId > 0) context.resources.getDimensionPixelSize(resId) else 0
     }

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
@@ -27,10 +28,10 @@ import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 /**
- * 選配無障礙服務：僅用於取得 `TYPE_ACCESSIBILITY_OVERLAY` 視窗層級，
- * 以支援狀態列上方與鎖定畫面之完整覆蓋。
+ * 選配無障礙服務：僅用於取得 `TYPE_ACCESSIBILITY_OVERLAY` 視窗層級以支援狀態列上方覆蓋，
+ * 以及讀取前景視窗事件之 `packageName` 以支援遊戲模式自動偵測。
  * 嚴格遵守 `settings.enabled` 開關，關閉時立即卸載懸浮視窗。
- * 不讀取任何螢幕文字或執行自動操作，完全本機隱私保護。
+ * `canRetrieveWindowContent="false"`：絕不讀取任何螢幕文字或執行自動操作，完全本機隱私保護。
  */
 class IslandAccessibilityService :
     AccessibilityService(),
@@ -51,6 +52,11 @@ class IslandAccessibilityService :
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var settingsJob: Job? = null
     private var overlayController: IslandOverlayController? = null
+
+    private val gameCategoryCache = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > 128
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -74,6 +80,10 @@ class IslandAccessibilityService :
         settingsJob = scope.launch {
             IslandBus.settings.collect { s ->
                 syncOverlayInternal(s)
+                val fg = IslandBus.foregroundPackage.value
+                if (fg.isNotEmpty()) {
+                    IslandBus.setForegroundGameActive(isGamePackage(fg, s))
+                }
             }
         }
         syncOverlayInternal(loaded)
@@ -130,7 +140,29 @@ class IslandAccessibilityService :
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // 不讀取任何畫面內容
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString()?.trim().orEmpty()
+        if (pkg.isBlank() || pkg == packageName || pkg == "com.android.systemui") return
+        // Ignore transient IME windows so keyboard opening doesn't flicker game mode state
+        if (pkg.contains("inputmethod", ignoreCase = true) || pkg.endsWith(".ime")) return
+
+        val settings = IslandBus.settings.value
+        IslandBus.setForegroundPackage(pkg)
+        IslandBus.setForegroundGameActive(isGamePackage(pkg, settings))
+    }
+
+    private fun isGamePackage(pkg: String, settings: IslandSettings): Boolean {
+        if (pkg in settings.gamePackages) return true
+        synchronized(gameCategoryCache) {
+            gameCategoryCache[pkg]?.let { return it }
+        }
+        val detected = runCatching {
+            packageManager.getApplicationInfo(pkg, 0).category == ApplicationInfo.CATEGORY_GAME
+        }.getOrDefault(false)
+        synchronized(gameCategoryCache) {
+            gameCategoryCache[pkg] = detected
+        }
+        return detected
     }
 
     override fun onInterrupt() {

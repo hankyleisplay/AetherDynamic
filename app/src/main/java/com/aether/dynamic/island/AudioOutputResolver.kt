@@ -1,10 +1,12 @@
 package com.aether.dynamic.island
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.runtime.Immutable
 
 /** JVM-testable representation of an Android audio output device candidate. */
 data class AudioDeviceCandidate(
@@ -13,6 +15,7 @@ data class AudioDeviceCandidate(
 )
 
 /** Resolved active audio output device displayed inside the music player card. */
+@Immutable
 data class AudioOutputInfo(
     val name: String,
     val type: AudioOutputType,
@@ -30,6 +33,7 @@ data class FlankingMediaActions(
  * Resolves the active audio output device and classifies MediaSession custom actions
  * (Shuffle, Favorite/Like, Repeat) for the expanded music player.
  */
+@SuppressLint("InlinedApi")
 object AudioOutputResolver {
 
     // Numeric constants mirror android.media.AudioDeviceInfo so unit tests run on the JVM.

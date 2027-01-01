@@ -1,5 +1,6 @@
 package com.aether.dynamic.island
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
@@ -53,6 +54,7 @@ import kotlin.math.roundToInt
  * Container detecting outside touches (`ACTION_OUTSIDE`) when expanded so tapping
  * outside collapses the card cleanly.
  */
+@SuppressLint("ViewConstructor")
 private class IslandTouchContainer(
     context: Context,
     private val onOutsideTouch: () -> Unit,
@@ -71,6 +73,7 @@ private class IslandTouchContainer(
  * at MATCH_PARENT so SurfaceFlinger never resizes, shifts left, or crops during morphs,
  * while letting status-bar / Control Center / Now Bar touches pass straight through.
  */
+@SuppressLint("ViewConstructor")
 private class CollapsedTouchProxyView(
     context: Context,
     private val onTapAtRawX: (Float) -> Unit,
@@ -94,6 +97,11 @@ private class CollapsedTouchProxyView(
             longPressFired = true
             onLongPress()
         }
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -133,6 +141,7 @@ private class CollapsedTouchProxyView(
                         onSwipe(if (dx < 0f) 1 else -1)
                     }
                 } else if (!longPressFired) {
+                    performClick()
                     onTapAtRawX(event.rawX)
                 }
                 return true
@@ -255,8 +264,8 @@ class IslandOverlayController(
             setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
             setContent {
-                AetherDynamicTheme {
-                    val settings by IslandBus.settings.collectAsState()
+                val settings by IslandBus.settings.collectAsState()
+                AetherDynamicTheme(themeMode = settings.appThemeMode) {
                     val strings = remember(settings.language) { Strings.of(settings.language) }
                     val media by IslandBus.media.collectAsState()
                     val notifications by IslandBus.notifications.collectAsState()
@@ -275,35 +284,76 @@ class IslandOverlayController(
                     val cutoutBottomDp by IslandBus.cutoutBottomDp.collectAsState()
                     val cutoutWidthDp by IslandBus.cutoutWidthDp.collectAsState()
                     val cutoutPosition by IslandBus.cutoutPosition.collectAsState()
+                    val foregroundGameActive by IslandBus.foregroundGameActive.collectAsState()
+                    val manualGameModeActive by IslandBus.manualGameModeActive.collectAsState()
+                    val powerSaveActive by IslandBus.powerSaveActive.collectAsState()
+                    val displayRefreshRateHz by IslandBus.displayRefreshRateHz.collectAsState()
+                    val isLowRamDevice = remember(context) { DevicePerformanceProfile.isLowRam(context) }
+                    val performanceProfile = remember(
+                        settings.renderQualityMode,
+                        displayRefreshRateHz,
+                        isLowRamDevice,
+                        powerSaveActive,
+                    ) {
+                        DevicePerformanceProfile.resolve(
+                            mode = settings.renderQualityMode,
+                            refreshRateHz = displayRefreshRateHz,
+                            isLowRamDevice = isLowRamDevice,
+                            isPowerSaveMode = powerSaveActive,
+                            sdkInt = Build.VERSION.SDK_INT,
+                        )
+                    }
                     val proxyDragX by proxyDragXFlow.collectAsState()
                     val deviceHasFlashlight = remember(context) { IslandService.hasFlashlight(context) }
                     val now by nowMillisFlow.collectAsState()
                     val flashlightOn by flashlightFlow.collectAsState()
 
-                    val displayState = remember(
-                        settings, systemEvent, media, timer, notifications, selectedId, manualCollapsedKey, now / 500L,
+                    val engineSnapshot = remember(
+                        settings,
+                        systemEvent,
+                        media,
+                        timer,
+                        notifications,
+                        selectedId,
+                        manualCollapsedKey,
+                        expandedManual,
+                        quickReplyKey,
+                        isScreenInteractive,
+                        isLocked,
+                        isLandscape,
+                        foregroundGameActive,
+                        manualGameModeActive,
+                        now / 500L,
                     ) {
-                        IslandResolver.resolve(
-                            settings = settings,
-                            systemEvent = systemEvent,
-                            media = media,
-                            builtinTimer = timer,
-                            notifications = notifications,
-                            selectedActivityId = selectedId,
-                            manualCollapsedAutoKey = manualCollapsedKey,
-                            nowMillis = now,
+                        IslandEngine.evaluate(
+                            IslandEngineInput(
+                                settings = settings,
+                                systemEvent = systemEvent,
+                                media = media,
+                                builtinTimer = timer,
+                                notifications = notifications,
+                                selectedActivityId = selectedId,
+                                manualCollapsedAutoKey = manualCollapsedKey,
+                                expandedManual = expandedManual,
+                                quickReplyKey = quickReplyKey,
+                                isScreenInteractive = isScreenInteractive,
+                                isLocked = isLocked,
+                                isLandscape = isLandscape,
+                                foregroundGameActive = foregroundGameActive,
+                                manualGameModeActive = manualGameModeActive,
+                                nowMillis = now,
+                            )
                         )
                     }
+                    val displayState = engineSnapshot.displayState
 
                     SideEffect {
                         latestDisplayState = displayState
                     }
 
-                    val effectiveExpanded = expandedManual || displayState.autoExpanded || quickReplyKey != null
-                    val shouldHide = !settings.enabled || !isScreenInteractive || !displayState.visible ||
-                        (settings.hideInLandscape && isLandscape) ||
-                        (isLocked && !settings.showOnLockscreen)
-                    val compactTier = CompactWindowMetrics.tierFor(displayState.primary, settings.idleStyle)
+                    val effectiveExpanded = engineSnapshot.effectiveExpanded
+                    val shouldHide = engineSnapshot.shouldHideOverlay
+                    val compactTier = engineSnapshot.compactTier
 
                     // Zero-delay layout flag sync: visual window NEVER changes size/x/y on expand/collapse
                     LaunchedEffect(
@@ -346,7 +396,11 @@ class IslandOverlayController(
                     val horizontalOffsetPx = settings.horizontalOffsetDp * context.resources.displayMetrics.density
                     val animatedTopOffset by animateDpAsState(
                         targetValue = if (effectiveExpanded && settings.fillStatusBarGap) 0.dp else settings.topOffsetDp.dp,
-                        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = effectiveExpanded),
+                        animationSpec = islandMorphSpringSpec(
+                            settings.animationStyle,
+                            expanding = effectiveExpanded,
+                            stiffnessScale = performanceProfile.springStiffnessScale,
+                        ),
                         label = "overlayTopOffset",
                     )
 
@@ -388,6 +442,7 @@ class IslandOverlayController(
                                 cutoutWidthDp = cutoutWidthDp,
                                 cutoutPosition = cutoutPosition,
                                 hasFlashlight = deviceHasFlashlight,
+                                performanceProfile = performanceProfile,
                                 onSecondaryLeftPx = { leftPx ->
                                     latestSecondaryLeftPx = leftPx
                                 },

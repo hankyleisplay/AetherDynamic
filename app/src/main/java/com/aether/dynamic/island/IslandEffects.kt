@@ -59,36 +59,48 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** 依使用者選擇的物理曲線回傳流體彈簧動畫規格 */
-fun <T> islandSpringSpec(style: AnimationStyle): SpringSpec<T> = when (style) {
-    AnimationStyle.FLUID_SPRING -> spring(
-        dampingRatio = 0.72f,
-        stiffness = 300f,
-    )
-    AnimationStyle.ELASTIC_JELLY -> spring(
-        dampingRatio = 0.62f,
-        stiffness = 285f,
-    )
-    AnimationStyle.SNAPPY -> spring(
-        dampingRatio = 0.92f,
-        stiffness = 560f,
-    )
+fun <T> islandSpringSpec(
+    style: AnimationStyle,
+    stiffnessScale: Float = 1f,
+): SpringSpec<T> {
+    val s = stiffnessScale.coerceIn(0.9f, 1.25f)
+    return when (style) {
+        AnimationStyle.FLUID_SPRING -> spring(
+            dampingRatio = 0.72f,
+            stiffness = 300f * s,
+        )
+        AnimationStyle.ELASTIC_JELLY -> spring(
+            dampingRatio = 0.62f,
+            stiffness = 285f * s,
+        )
+        AnimationStyle.SNAPPY -> spring(
+            dampingRatio = 0.92f,
+            stiffness = 560f * s,
+        )
+    }
 }
 
 /** 展開 / 收合非對稱彈簧：收合採高阻尼平滑收攏，避免 animateContentSize 過衝裁切膠囊內容 */
-fun <T> islandMorphSpringSpec(style: AnimationStyle, expanding: Boolean): SpringSpec<T> =
-    if (expanding) {
+fun <T> islandMorphSpringSpec(
+    style: AnimationStyle,
+    expanding: Boolean,
+    stiffnessScale: Float = 1f,
+): SpringSpec<T> {
+    val s = stiffnessScale.coerceIn(0.9f, 1.25f)
+    return if (expanding) {
         when (style) {
-            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.78f, stiffness = 360f)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.70f, stiffness = 300f)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.90f, stiffness = 540f)
+            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.78f, stiffness = 360f * s)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.70f, stiffness = 300f * s)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.90f, stiffness = 540f * s)
         }
     } else {
         when (style) {
-            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.90f, stiffness = 380f)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.84f, stiffness = 300f)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.96f, stiffness = 560f)
+            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.90f, stiffness = 380f * s)
+            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.84f, stiffness = 300f * s)
+            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.96f, stiffness = 560f * s)
         }
     }
+}
 
 /** 計算膠囊底色、鏡面邊框與內部微光強度組合 */
 data class IslandVisualPalette(
@@ -197,6 +209,7 @@ fun MetaballBridgeCanvas(
 ) {
     if (splitFraction <= 0.01f || splitFraction >= 0.92f) return
     val neckStrength = (1f - splitFraction).coerceIn(0f, 1f)
+    val path = remember { Path() }
     Canvas(modifier = modifier) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
         val h = heightPx.coerceAtLeast(1f)
@@ -204,31 +217,30 @@ fun MetaballBridgeCanvas(
         val cy = size.height / 2f
         val halfH = (h / 2f) * 0.90f
         val waist = halfH * (0.12f + 0.66f * neckStrength * neckStrength)
-        val path = Path().apply {
-            moveTo(-4f, cy - halfH)
-            cubicTo(
-                w * 0.28f, cy - halfH,
-                w * 0.32f, cy - waist,
-                w * 0.50f, cy - waist,
-            )
-            cubicTo(
-                w * 0.68f, cy - waist,
-                w * 0.72f, cy - halfH,
-                w + 4f, cy - halfH,
-            )
-            lineTo(w + 4f, cy + halfH)
-            cubicTo(
-                w * 0.72f, cy + halfH,
-                w * 0.68f, cy + waist,
-                w * 0.50f, cy + waist,
-            )
-            cubicTo(
-                w * 0.32f, cy + waist,
-                w * 0.28f, cy + halfH,
-                -4f, cy + halfH,
-            )
-            close()
-        }
+        path.reset()
+        path.moveTo(-4f, cy - halfH)
+        path.cubicTo(
+            w * 0.28f, cy - halfH,
+            w * 0.32f, cy - waist,
+            w * 0.50f, cy - waist,
+        )
+        path.cubicTo(
+            w * 0.68f, cy - waist,
+            w * 0.72f, cy - halfH,
+            w + 4f, cy - halfH,
+        )
+        path.lineTo(w + 4f, cy + halfH)
+        path.cubicTo(
+            w * 0.72f, cy + halfH,
+            w * 0.68f, cy + waist,
+            w * 0.50f, cy + waist,
+        )
+        path.cubicTo(
+            w * 0.32f, cy + waist,
+            w * 0.28f, cy + halfH,
+            -4f, cy + halfH,
+        )
+        path.close()
         drawPath(path = path, color = color)
         drawPath(
             path = path,
@@ -247,21 +259,27 @@ fun IslandAmbientAuraBorder(
     color: Color,
     cornerRadius: Dp,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     intensity: Float = 0.7f,
     topCornerRadius: Dp = cornerRadius,
-    modifier: Modifier = Modifier,
+    allowMotion: Boolean = true,
 ) {
     if (!enabled) return
-    val transition = rememberInfiniteTransition(label = "islandAura")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "auraAngle",
-    )
+    val angle = if (allowMotion) {
+        val transition = rememberInfiniteTransition(label = "islandAura")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "auraAngle",
+        )
+        animated
+    } else {
+        42f
+    }
     val paletteColors = remember(color) {
         val c1 = shiftHue(color, -28f)
         val c2 = lerpColor(color, Color(0xFFFFD6F6), 0.38f)
@@ -271,19 +289,17 @@ fun IslandAmbientAuraBorder(
     }
     val safeBottom = cornerRadius.coerceAtLeast(0.dp)
     val safeTop = topCornerRadius.coerceAtLeast(0.dp)
-    val shape = RoundedCornerShape(
-        topStart = safeTop,
-        topEnd = safeTop,
-        bottomStart = safeBottom,
-        bottomEnd = safeBottom,
-    )
-    Canvas(
-        modifier = modifier
-            .clip(shape)
-            .graphicsLayer {
-                // 保持座標中心旋轉色環而不歪斜圓角框
-            },
-    ) {
+    val shape = remember(safeTop, safeBottom) {
+        RoundedCornerShape(
+            topStart = safeTop,
+            topEnd = safeTop,
+            bottomStart = safeBottom,
+            bottomEnd = safeBottom,
+        )
+    }
+    val outerPath = remember { Path() }
+    val innerPath = remember { Path() }
+    Canvas(modifier = modifier.clip(shape)) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cx = size.width / 2f
         val cy = size.height / 2f
@@ -296,20 +312,19 @@ fun IslandAmbientAuraBorder(
             colors = paletteColors,
             center = Offset(cx + dx, cy + dy),
         )
-        val outerPath = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = 0f,
-                    top = 0f,
-                    right = size.width,
-                    bottom = size.height,
-                    topLeftCornerRadius = topCr,
-                    topRightCornerRadius = topCr,
-                    bottomRightCornerRadius = bottomCr,
-                    bottomLeftCornerRadius = bottomCr,
-                )
+        outerPath.reset()
+        outerPath.addRoundRect(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = topCr,
+                topRightCornerRadius = topCr,
+                bottomRightCornerRadius = bottomCr,
+                bottomLeftCornerRadius = bottomCr,
             )
-        }
+        )
         // 外層柔暈
         drawPath(
             path = outerPath,
@@ -320,20 +335,19 @@ fun IslandAmbientAuraBorder(
         // 內層俐落細虹彩光邊
         val hairlinePx = 1.25.dp.toPx()
         val half = hairlinePx / 2f
-        val innerPath = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = half,
-                    top = half,
-                    right = (size.width - half).coerceAtLeast(half),
-                    bottom = (size.height - half).coerceAtLeast(half),
-                    topLeftCornerRadius = topCr,
-                    topRightCornerRadius = topCr,
-                    bottomRightCornerRadius = bottomCr,
-                    bottomLeftCornerRadius = bottomCr,
-                )
+        innerPath.reset()
+        innerPath.addRoundRect(
+            RoundRect(
+                left = half,
+                top = half,
+                right = (size.width - half).coerceAtLeast(half),
+                bottom = (size.height - half).coerceAtLeast(half),
+                topLeftCornerRadius = topCr,
+                topRightCornerRadius = topCr,
+                bottomRightCornerRadius = bottomCr,
+                bottomLeftCornerRadius = bottomCr,
             )
-        }
+        )
         drawPath(
             path = innerPath,
             brush = sweepBrush,
@@ -348,8 +362,8 @@ fun IslandAmbientAuraBorder(
  */
 @Composable
 fun PillCameraLens(
-    size: Dp = 11.dp,
     modifier: Modifier = Modifier,
+    size: Dp = 11.dp,
 ) {
     Canvas(modifier = modifier.size(size)) {
         if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
@@ -382,21 +396,27 @@ fun PillCameraLens(
 @Composable
 fun PillIndicatorDot(
     color: Color,
+    modifier: Modifier = Modifier,
     size: Dp = 5.5.dp,
     visible: Boolean = true,
-    modifier: Modifier = Modifier,
+    allowMotion: Boolean = true,
 ) {
     if (!visible) return
-    val transition = rememberInfiniteTransition(label = "pillDotBreath")
-    val alpha by transition.animateFloat(
-        initialValue = 0.84f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pillDotAlpha",
-    )
+    val alpha = if (allowMotion) {
+        val transition = rememberInfiniteTransition(label = "pillDotBreath")
+        val animated by transition.animateFloat(
+            initialValue = 0.84f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pillDotAlpha",
+        )
+        animated
+    } else {
+        0.96f
+    }
     Canvas(modifier = modifier.size(size + 4.dp)) {
         if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -428,20 +448,22 @@ fun IslandWaveform(
     playing: Boolean,
     accentColor: Color,
     multicolor: Boolean,
+    modifier: Modifier = Modifier,
     scale: Float = 1f,
     barHeightDp: Float = 16f,
-    modifier: Modifier = Modifier,
+    allowMotion: Boolean = true,
 ) {
-    val transition = rememberInfiniteTransition(label = "islandWaveform")
+    val barCount = 6
+    val durations = remember { listOf(420, 560, 380, 620, 470, 530) }
+    val mins = remember { listOf(0.24f, 0.30f, 0.20f, 0.34f, 0.22f, 0.28f) }
+    val maxs = remember { listOf(0.76f, 1.00f, 0.88f, 0.96f, 0.80f, 0.68f) }
+    val staticBars = remember { listOf(0.45f, 0.82f, 0.60f, 0.94f, 0.56f, 0.38f) }
+
     val playAmount by animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "waveformPlay",
     )
-    val barCount = 6
-    val durations = remember { listOf(420, 560, 380, 620, 470, 530) }
-    val mins = remember { listOf(0.24f, 0.30f, 0.20f, 0.34f, 0.22f, 0.28f) }
-    val maxs = remember { listOf(0.76f, 1.00f, 0.88f, 0.96f, 0.80f, 0.68f) }
 
     val colors = remember(accentColor, multicolor) {
         if (!multicolor) {
@@ -460,25 +482,33 @@ fun IslandWaveform(
         }
     }
 
+    val animateBars = allowMotion && (playing || playAmount > 0.02f)
+    val transition = if (animateBars) rememberInfiniteTransition(label = "islandWaveform") else null
+
     Row(
         horizontalArrangement = Arrangement.spacedBy((2.2f * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.height((barHeightDp * scale).dp),
     ) {
         for (i in 0 until barCount) {
-            val raw by transition.animateFloat(
-                initialValue = mins[i],
-                targetValue = maxs[i],
-                animationSpec = infiniteRepeatable(
-                    animation = tween(
-                        durationMillis = durations[i],
-                        delayMillis = i * 65,
-                        easing = FastOutSlowInEasing,
+            val raw = if (transition != null) {
+                val animated by transition.animateFloat(
+                    initialValue = mins[i],
+                    targetValue = maxs[i],
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(
+                            durationMillis = durations[i],
+                            delayMillis = i * 65,
+                            easing = FastOutSlowInEasing,
+                        ),
+                        repeatMode = RepeatMode.Reverse,
                     ),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "waveBar$i",
-            )
+                    label = "waveBar$i",
+                )
+                animated
+            } else {
+                staticBars[i]
+            }
             val hFraction = 0.18f + (raw - 0.18f) * playAmount
             Box(
                 Modifier
@@ -502,27 +532,32 @@ fun IslandWaveform(
 fun CircularProgressRing(
     progress: Float,
     color: Color,
+    modifier: Modifier = Modifier,
     trackColor: Color = Color.White.copy(alpha = 0.16f),
     size: Dp = 22.dp,
     strokeWidth: Dp = 2.6.dp,
     indeterminate: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "ringProgress",
     )
-    val spinTransition = rememberInfiniteTransition(label = "ringSpin")
-    val spinAngle by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "ringSpinAngle",
-    )
+    val spinAngle = if (indeterminate) {
+        val spinTransition = rememberInfiniteTransition(label = "ringSpin")
+        val animated by spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ringSpinAngle",
+        )
+        animated
+    } else {
+        0f
+    }
     Canvas(modifier = modifier.size(size)) {
         val stroke = strokeWidth.toPx()
         if (this.size.width <= stroke || this.size.height <= stroke) return@Canvas
@@ -572,40 +607,51 @@ fun CircularProgressRing(
 @Composable
 fun PulsingLiveDot(
     color: Color,
+    modifier: Modifier = Modifier,
     size: Dp = 8.dp,
     active: Boolean = true,
-    modifier: Modifier = Modifier,
+    allowMotion: Boolean = true,
 ) {
-    val transition = rememberInfiniteTransition(label = "pulseDot")
-    val scale by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulseScale",
-    )
-    val haloAlpha by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulseAlpha",
-    )
+    val shouldPulse = active && allowMotion
+    val haloScale: Float
+    val haloAlpha: Float
+    if (shouldPulse) {
+        val transition = rememberInfiniteTransition(label = "pulseDot")
+        val s by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.9f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "pulseScale",
+        )
+        val a by transition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "pulseAlpha",
+        )
+        haloScale = s
+        haloAlpha = a
+    } else {
+        haloScale = 1f
+        haloAlpha = 0f
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(size * 1.9f),
     ) {
-        if (active) {
+        if (shouldPulse) {
             Box(
                 Modifier
                     .size(size)
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                        scaleX = haloScale
+                        scaleY = haloScale
                         alpha = haloAlpha
                     }
                     .clip(CircleShape)
@@ -630,19 +676,28 @@ fun IslandContentTransition(
     animationStyle: AnimationStyle,
     modifier: Modifier = Modifier,
     expanding: Boolean = true,
+    allowBlur: Boolean = true,
+    stiffnessScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val progress = remember { Animatable(1f) }
     LaunchedEffect(contentKey) {
         progress.snapTo(0f)
         if (expanding) {
-            progress.animateTo(1f, animationSpec = islandMorphSpringSpec(animationStyle, expanding = true))
+            progress.animateTo(
+                1f,
+                animationSpec = islandMorphSpringSpec(
+                    animationStyle,
+                    expanding = true,
+                    stiffnessScale = stiffnessScale,
+                ),
+            )
         } else {
             progress.animateTo(1f, animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing))
         }
     }
     val p = progress.value.coerceIn(0f, 1.0f)
-    val blurDp = if (expanding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val blurDp = if (allowBlur && expanding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         ((1f - p) * 4.0f).dp
     } else {
         0.dp
@@ -781,6 +836,7 @@ fun LiquidWaveformSeekBar(
     onSeekFraction: (Float) -> Unit,
     onSeekFinished: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    allowMotion: Boolean = true,
 ) {
     val currentOnSeekFraction by rememberUpdatedState(onSeekFraction)
     val currentOnSeekFinished by rememberUpdatedState(onSeekFinished)
@@ -796,7 +852,7 @@ fun LiquidWaveformSeekBar(
     val displayedProgress = if (isDragging) dragFraction else smoothProgress
 
     val waveAmp by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
+        targetValue = if (isPlaying && allowMotion) 1f else 0f,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "waveformSeekAmp",
     )
@@ -807,7 +863,7 @@ fun LiquidWaveformSeekBar(
     )
 
     var phase by remember { mutableFloatStateOf(0f) }
-    val shouldAnimatePhase = isPlaying || waveAmp > 0.01f
+    val shouldAnimatePhase = allowMotion && (isPlaying || waveAmp > 0.01f)
     LaunchedEffect(shouldAnimatePhase) {
         if (!shouldAnimatePhase) return@LaunchedEffect
         var lastFrameMs = -1L
@@ -836,6 +892,7 @@ fun LiquidWaveformSeekBar(
             )
         }
     }
+    val wavePath = remember { Path() }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -897,7 +954,7 @@ fun LiquidWaveformSeekBar(
                 )
             }
 
-            // Played animated glowing waveform
+            // Played animated glowing waveform (flattens gracefully when paused or in ECO tier)
             val playedSpan = (thumbX - padX).coerceAtLeast(0f)
             if (playedSpan > 0.5f) {
                 val maxAmpPx = 4.6.dp.toPx() * waveAmp
@@ -905,25 +962,30 @@ fun LiquidWaveformSeekBar(
                 val wavelength1 = 22.dp.toPx()
                 val wavelength2 = 12.5.dp.toPx()
                 val envelopeEdge = 10.dp.toPx()
-                val wavePath = Path()
-                var x = 0f
-                var first = true
-                while (x <= playedSpan) {
-                    val envStart = (x / envelopeEdge).coerceIn(0f, 1f)
-                    val envEnd = ((playedSpan - x) / envelopeEdge).coerceIn(0f, 1f)
-                    val env = minOf(envStart, envEnd)
-                    val w1 = sin((x / wavelength1) * (2f * PI.toFloat()) - phase)
-                    val w2 = sin((x / wavelength2) * (2f * PI.toFloat()) - phase * 1.35f)
-                    val y = cy + (w1 * 0.72f + w2 * 0.28f) * maxAmpPx * env
-                    if (first) {
-                        wavePath.moveTo(padX + x, y)
-                        first = false
-                    } else {
-                        wavePath.lineTo(padX + x, y)
+                wavePath.reset()
+                if (maxAmpPx < 0.1f) {
+                    wavePath.moveTo(padX, cy)
+                    wavePath.lineTo(thumbX, cy)
+                } else {
+                    var x = 0f
+                    var first = true
+                    while (x <= playedSpan) {
+                        val envStart = (x / envelopeEdge).coerceIn(0f, 1f)
+                        val envEnd = ((playedSpan - x) / envelopeEdge).coerceIn(0f, 1f)
+                        val env = minOf(envStart, envEnd)
+                        val w1 = sin((x / wavelength1) * (2f * PI.toFloat()) - phase)
+                        val w2 = sin((x / wavelength2) * (2f * PI.toFloat()) - phase * 1.35f)
+                        val y = cy + (w1 * 0.72f + w2 * 0.28f) * maxAmpPx * env
+                        if (first) {
+                            wavePath.moveTo(padX + x, y)
+                            first = false
+                        } else {
+                            wavePath.lineTo(padX + x, y)
+                        }
+                        x += stepPx
                     }
-                    x += stepPx
+                    wavePath.lineTo(thumbX, cy)
                 }
-                wavePath.lineTo(thumbX, cy)
 
                 val waveBrush = Brush.horizontalGradient(
                     colors = waveColors,

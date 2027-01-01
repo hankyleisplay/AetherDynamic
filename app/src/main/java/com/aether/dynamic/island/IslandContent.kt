@@ -113,10 +113,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +148,10 @@ private val AetherBlue = Color(0xFF0A84FF)
 private val AetherCyan = Color(0xFF22D3EE)
 
 private const val TABULAR_NUMS = "tnum"
+
+private val LocalIslandPerformanceProfile = androidx.compose.runtime.staticCompositionLocalOf {
+    DevicePerformanceProfile.DEFAULT
+}
 
 /**
  * 動態島專屬中英數統一排版樣式：
@@ -232,9 +236,10 @@ fun IslandCapsule(
     onToggleFavorite: () -> Unit = {},
     onOpenAudioOutput: () -> Unit = {},
     onSecondaryLeftPx: (Float) -> Unit = {},
+    performanceProfile: DevicePerformanceProfile = DevicePerformanceProfile.DEFAULT,
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
+    val windowInfo = LocalWindowInfo.current
     val strings = remember(settings.language) { Strings.of(settings.language) }
     val isEnglish = isEnglishActive(settings.language)
     val resolvedHasFlashlight = hasFlashlight ?: remember(context) { IslandService.hasFlashlight(context) }
@@ -251,7 +256,14 @@ fun IslandCapsule(
             cutoutPosition == CutoutPosition.CENTER_PILL ||
             cutoutPosition == CutoutPosition.TOP_NOTCH) &&
         cutoutWidthDp > 0
-    val screenWidthDp = configuration.screenWidthDp.coerceAtLeast(320)
+    val containerWidthPx = windowInfo.containerSize.width
+    val screenWidthDp = remember(containerWidthPx, density.density) {
+        if (containerWidthPx > 0 && density.density > 0f) {
+            (containerWidthPx / density.density).toInt().coerceAtLeast(320)
+        } else {
+            360
+        }
+    }
     val compactTier = CompactWindowMetrics.tierFor(primary, settings.idleStyle)
     val showSecondary = secondary != null && !expanded
     val compactSpec = remember(
@@ -291,17 +303,25 @@ fun IslandCapsule(
         runCatching { view.performHapticFeedback(code) }
     }
 
-    // 呼吸微光強度
-    val glowPulseTransition = rememberInfiniteTransition(label = "islandGlowPulse")
-    val glowPulse by glowPulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "glowPulseVal",
-    )
+    val stiffnessScale = performanceProfile.springStiffnessScale
+    val shouldPulseGlow = performanceProfile.allowGlowPulse &&
+        primary !is IslandItem.IdleItem &&
+        settings.themeStyle != IslandThemeStyle.OBSIDIAN_OLED
+    val glowPulse = if (shouldPulseGlow) {
+        val glowPulseTransition = rememberInfiniteTransition(label = "islandGlowPulse")
+        val animated by glowPulseTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "glowPulseVal",
+        )
+        animated
+    } else {
+        0.62f
+    }
 
     val palette = resolveIslandPalette(
         themeStyle = settings.themeStyle,
@@ -321,12 +341,12 @@ fun IslandCapsule(
             expanded -> 38.dp
             else -> pillHeight / 2f
         },
-        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded),
+        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
         label = "islandTopCornerRadius",
     )
     val bottomCornerRadius by animateDpAsState(
         targetValue = if (expanded) 38.dp else (pillHeight / 2f),
-        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded),
+        animationSpec = islandMorphSpringSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
         label = "islandBottomCornerRadius",
     )
     val safeTopCorner = topCornerRadius.coerceAtLeast(0.dp)
@@ -343,7 +363,7 @@ fun IslandCapsule(
     LaunchedEffect(primary.id) {
         if (!expanded && primary !is IslandItem.IdleItem) {
             popScale.snapTo(0.88f)
-            popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle))
+            popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale))
         }
     }
 
@@ -358,7 +378,7 @@ fun IslandCapsule(
             val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.025f
             val reboundSpec = spring<Float>(
                 dampingRatio = 0.56f,
-                stiffness = 340f,
+                stiffness = 340f * stiffnessScale,
             )
             launch {
                 collapseBounceX.animateTo(dipX, animationSpec = tween(durationMillis = 70))
@@ -382,7 +402,7 @@ fun IslandCapsule(
     // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
     val splitFraction by animateFloatAsState(
         targetValue = if (showSecondary) 1f else 0f,
-        animationSpec = islandSpringSpec(settings.animationStyle),
+        animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale),
         label = "splitFraction",
     )
     val splitGapDp = 9.dp
@@ -400,12 +420,12 @@ fun IslandCapsule(
     }
     val animatedDragX by animateFloatAsState(
         targetValue = dragX.coerceIn(-48f, 48f),
-        animationSpec = islandSpringSpec(settings.animationStyle),
+        animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale),
         label = "dragOffsetX",
     )
     val animatedHorizontalOffsetPx by animateFloatAsState(
         targetValue = if (expanded) 0f else horizontalOffsetPx,
-        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = expanded),
+        animationSpec = islandMorphSpringSpec(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale),
         label = "horizontalOffsetPx",
     )
 
@@ -423,7 +443,10 @@ fun IslandCapsule(
         )
     }
 
-    CompositionLocalProvider(LocalDensity provides clampedDensity) {
+    CompositionLocalProvider(
+        LocalDensity provides clampedDensity,
+        LocalIslandPerformanceProfile provides performanceProfile,
+    ) {
     CenteredSplitIslandLayout(
         expanded = expanded,
         alignment = settings.alignment,
@@ -540,8 +563,11 @@ fun IslandCapsule(
                                 alpha = 0.68f
                             }
                             .then(
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(38.dp)
-                                else Modifier
+                                if (performanceProfile.allowBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    Modifier.blur(38.dp)
+                                } else {
+                                    Modifier
+                                }
                             ),
                     )
                     Box(
@@ -581,6 +607,7 @@ fun IslandCapsule(
                         } else {
                             if (expanded) 0.62f else 0.52f
                         },
+                        allowMotion = performanceProfile.allowAuraAnimation,
                         modifier = Modifier.matchParentSize(),
                     )
                 }
@@ -599,7 +626,11 @@ fun IslandCapsule(
                 Box(
                     contentAlignment = Alignment.TopCenter,
                     modifier = Modifier.animateContentSize(
-                        animationSpec = islandMorphSpringSpec<IntSize>(settings.animationStyle, expanding = expanded),
+                        animationSpec = islandMorphSpringSpec<IntSize>(
+                            settings.animationStyle,
+                            expanding = expanded,
+                            stiffnessScale = stiffnessScale,
+                        ),
                         alignment = Alignment.TopCenter,
                     ),
                 ) {
@@ -607,6 +638,8 @@ fun IslandCapsule(
                     contentKey = contentKey,
                     animationStyle = settings.animationStyle,
                     expanding = expanded,
+                    allowBlur = performanceProfile.allowBlur,
+                    stiffnessScale = stiffnessScale,
                     modifier = if (expanded) {
                         Modifier
                             .fillMaxWidth()
@@ -856,6 +889,7 @@ private fun CompactIslandBody(
     val scale = settings.scale.coerceIn(0.8f, 1.3f)
     val iconSize = (pillHeight.value * 0.60f).dp
     val accent = Color(item.accentColor)
+    val perf = LocalIslandPerformanceProfile.current
     val spacing = (7f * scale).dp
     val shortTitleMax = if (centerHoleGap > 0.dp) 84.dp else 108.dp
     val wideTitleMax = if (centerHoleGap > 0.dp) 100.dp else 132.dp
@@ -876,6 +910,7 @@ private fun CompactIslandBody(
                             color = if (isCharging) AetherGreen else Color(0xFF30D158),
                             size = (5.5f * scale).dp,
                             visible = true,
+                            allowMotion = perf.allowAuraAnimation,
                         )
                         PillCameraLens(size = (11f * scale).dp)
                     },
@@ -883,9 +918,10 @@ private fun CompactIslandBody(
             }
 
             IdleStyle.CLOCK_BATTERY -> {
-                val timeText = remember(nowMillis / 30_000L, strings.isEnglish) {
-                    val loc = if (strings.isEnglish) Locale.US else Locale.TAIWAN
-                    SimpleDateFormat("HH:mm", loc).format(Date(nowMillis))
+                val loc = if (strings.isEnglish) Locale.US else Locale.TAIWAN
+                val timeFormatter = remember(loc) { SimpleDateFormat("HH:mm", loc) }
+                val timeText = remember(nowMillis / 30_000L, timeFormatter) {
+                    timeFormatter.format(Date(nowMillis))
                 }
                 val bPct = batteryPercent.coerceAtLeast(0)
                 CutoutAwareCompactRow(
@@ -939,7 +975,12 @@ private fun CompactIslandBody(
                     },
                     right = {
                         if (isCharging) {
-                            PillIndicatorDot(color = AetherGreen, size = (5.5f * scale).dp, visible = true)
+                            PillIndicatorDot(
+                                color = AetherGreen,
+                                size = (5.5f * scale).dp,
+                                visible = true,
+                                allowMotion = perf.allowAuraAnimation,
+                            )
                         }
                         PillCameraLens(size = (11f * scale).dp)
                     },
@@ -1000,6 +1041,7 @@ private fun CompactIslandBody(
                         accentColor = accent,
                         multicolor = settings.multicolorVisualizer,
                         scale = scale * 0.88f,
+                        allowMotion = perf.allowWaveformMotion,
                     )
                 },
             )
@@ -1141,7 +1183,7 @@ private fun CompactIslandBody(
                 pillHeight = pillHeight,
                 spacing = spacing,
                 left = {
-                    PulsingLiveDot(color = AetherRed, size = (7f * scale).dp, active = true)
+                    PulsingLiveDot(color = AetherRed, size = (7f * scale).dp, active = true, allowMotion = perf.allowAuraAnimation)
                 },
                 right = {
                     Text(
@@ -1273,7 +1315,7 @@ private fun CompactIslandBody(
                         ),
                         modifier = Modifier.widthIn(max = wideTitleMax),
                     )
-                    PulsingLiveDot(color = accent, size = (5.5f * scale).dp, active = true)
+                    PulsingLiveDot(color = accent, size = (5.5f * scale).dp, active = true, allowMotion = perf.allowAuraAnimation)
                 },
             )
         }
@@ -1420,7 +1462,7 @@ private fun SystemEventCompact(
                 pillHeight = pillHeight,
                 spacing = spacing,
                 left = {
-                    PulsingLiveDot(color = AetherOrange, size = (6.5f * scale).dp, active = true)
+                    PulsingLiveDot(color = AetherOrange, size = (6.5f * scale).dp, active = true, allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation)
                     Icon(Icons.Filled.Timer, contentDescription = strings.cdTimerDone, tint = AetherOrange, modifier = Modifier.size((17f * scale).dp))
                 },
                 right = {
@@ -1510,6 +1552,7 @@ private fun SecondarySatelliteBubble(
                 color = AetherRed,
                 size = size * 0.26f,
                 active = true,
+                allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
             )
 
             is IslandItem.DownloadItem -> {
@@ -1550,6 +1593,7 @@ private fun SecondarySatelliteBubble(
                 color = AetherCyan,
                 size = size * 0.24f,
                 active = false,
+                allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
             )
         }
     }
@@ -1898,12 +1942,14 @@ private fun MusicExpanded(
                         onClick = { onMediaCustomAction(extra) },
                     )
                 }
+                val perf = LocalIslandPerformanceProfile.current
                 IslandWaveform(
                     playing = media.isPlaying,
                     accentColor = accent,
                     multicolor = settings.multicolorVisualizer,
                     scale = 1.05f,
                     barHeightDp = 14f,
+                    allowMotion = perf.allowWaveformMotion,
                 )
             }
         }
@@ -1911,6 +1957,7 @@ private fun MusicExpanded(
 
     // Colorful animated waveform seekbar
     if (media.durationMs > 0L) {
+        val perf = LocalIslandPerformanceProfile.current
         var draggingFraction by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
         val baseFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
         val displayFraction = draggingFraction ?: baseFraction
@@ -1927,6 +1974,7 @@ private fun MusicExpanded(
                     draggingFraction = null
                     onSeekTo((f * media.durationMs).toLong())
                 },
+                allowMotion = perf.allowWaveformMotion,
             )
             Row(Modifier.fillMaxWidth()) {
                 Text(
@@ -2709,7 +2757,7 @@ private fun RecordingExpanded(
                 tabularNums = true,
             ),
         )
-        PulsingLiveDot(color = AetherRed, size = 8.dp, active = true)
+        PulsingLiveDot(color = AetherRed, size = 8.dp, active = true, allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation)
     }
     if (activity.actions.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -3111,7 +3159,7 @@ private fun SystemEventExpanded(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                PulsingLiveDot(color = AetherOrange, size = 12.dp, active = true)
+                PulsingLiveDot(color = AetherOrange, size = 12.dp, active = true, allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.weight(1f),
@@ -3167,11 +3215,13 @@ private fun IdleHubExpanded(
 ) {
     val context = LocalContext.current
     val locale = if (strings.isEnglish) Locale.US else Locale.TAIWAN
-    val timeText = remember(nowMillis / 30_000L, strings.isEnglish) {
-        SimpleDateFormat("HH:mm", locale).format(Date(nowMillis))
+    val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm", locale) }
+    val dateFormatter = remember(strings.datePattern, locale) { SimpleDateFormat(strings.datePattern, locale) }
+    val timeText = remember(nowMillis / 30_000L, timeFormatter) {
+        timeFormatter.format(Date(nowMillis))
     }
-    val dateText = remember(nowMillis / 600_000L, strings.isEnglish) {
-        SimpleDateFormat(strings.datePattern, locale).format(Date(nowMillis))
+    val dateText = remember(nowMillis / 600_000L, dateFormatter) {
+        dateFormatter.format(Date(nowMillis))
     }
 
     Row(

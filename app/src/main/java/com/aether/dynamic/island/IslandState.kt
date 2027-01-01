@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,11 +66,27 @@ enum class AppLanguage {
     EN,
 }
 
+/** 應用程式主題模式 */
+enum class AppThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT,
+}
+
+/** 遊戲模式觸發時的動態島行為 */
+enum class GameModeAction {
+    HIDE,
+    MINIMAL_COMPACT,
+}
+
 /** 使用者設定（SharedPreferences 持久化，服務與設定頁共用） */
+@Immutable
 data class IslandSettings(
     // 核心與即時動態開關
     val enabled: Boolean = false,
     val language: AppLanguage = AppLanguage.SYSTEM,
+    val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val renderQualityMode: RenderQualityMode = RenderQualityMode.AUTO,
     val musicEnabled: Boolean = true,
     val chargingEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
@@ -84,6 +103,11 @@ data class IslandSettings(
     val allowedPackages: Set<String> = emptySet(),
     val blockedPackages: Set<String> = emptySet(),
     val favoritePackages: List<String> = emptyList(),
+
+    // 遊戲模式
+    val gameModeEnabled: Boolean = false,
+    val gameModeAction: GameModeAction = GameModeAction.HIDE,
+    val gamePackages: Set<String> = emptySet(),
 
     // 持久顯示與互動行為
     val persistenceMode: PersistenceMode = PersistenceMode.ALWAYS_SHOW_PILL,
@@ -137,11 +161,16 @@ object Prefs {
         val persistName = p.getString("persistenceMode", PersistenceMode.ALWAYS_SHOW_PILL.name)
         val idleName = p.getString("idleStyle", IdleStyle.MINIMAL_PILL.name)
         val langName = p.getString("appLanguage", AppLanguage.SYSTEM.name)
+        val appThemeName = p.getString("appThemeMode", AppThemeMode.SYSTEM.name)
+        val renderQualityName = p.getString("renderQualityMode", RenderQualityMode.AUTO.name)
+        val gameActionName = p.getString("gameModeAction", GameModeAction.HIDE.name)
         val favoritesRaw = p.getString("favoritePackages", "").orEmpty()
         val favorites = favoritesRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return IslandSettings(
             enabled = p.getBoolean("enabled", false),
             language = enumValueOrDefault(langName, AppLanguage.SYSTEM),
+            appThemeMode = enumValueOrDefault(appThemeName, AppThemeMode.SYSTEM),
+            renderQualityMode = enumValueOrDefault(renderQualityName, RenderQualityMode.AUTO),
             musicEnabled = p.getBoolean("music", true),
             chargingEnabled = p.getBoolean("charging", true),
             notificationsEnabled = p.getBoolean("notifications", true),
@@ -156,6 +185,9 @@ object Prefs {
             allowedPackages = p.getStringSet("allowedPackages", emptySet())?.toSet() ?: emptySet(),
             blockedPackages = p.getStringSet("blockedPackages", emptySet())?.toSet() ?: emptySet(),
             favoritePackages = favorites,
+            gameModeEnabled = p.getBoolean("gameModeEnabled", false),
+            gameModeAction = enumValueOrDefault(gameActionName, GameModeAction.HIDE),
+            gamePackages = p.getStringSet("gamePackages", emptySet())?.toSet() ?: emptySet(),
             persistenceMode = enumValueOrDefault(persistName, PersistenceMode.ALWAYS_SHOW_PILL),
             idleStyle = enumValueOrDefault(idleName, IdleStyle.MINIMAL_PILL),
             keepNotificationsPersistent = p.getBoolean("keepNotificationsPersistent", true),
@@ -190,65 +222,70 @@ object Prefs {
     }
 
     fun save(context: Context, s: IslandSettings) {
-        context.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", s.enabled)
-            .putString("appLanguage", s.language.name)
-            .putBoolean("music", s.musicEnabled)
-            .putBoolean("charging", s.chargingEnabled)
-            .putBoolean("notifications", s.notificationsEnabled)
-            .putBoolean("timer", s.timerEnabled)
-            .putBoolean("ongoingLive", s.ongoingLiveActivitiesEnabled)
-            .putBoolean("callLive", s.callLiveEnabled)
-            .putBoolean("navigationLive", s.navigationLiveEnabled)
-            .putBoolean("downloadLive", s.downloadLiveEnabled)
-            .putBoolean("bluetoothEvents", s.bluetoothEventsEnabled)
-            .putBoolean("ringerEvents", s.ringerEventsEnabled)
-            .putBoolean("allAppsEnabled", s.allAppsEnabled)
-            .putStringSet("allowedPackages", s.allowedPackages.toSet())
-            .putStringSet("blockedPackages", s.blockedPackages.toSet())
-            .putString("favoritePackages", s.favoritePackages.distinct().joinToString(","))
-            .putString("persistenceMode", s.persistenceMode.name)
-            .putString("idleStyle", s.idleStyle.name)
-            .putBoolean("keepNotificationsPersistent", s.keepNotificationsPersistent)
-            .putBoolean("twoPopupsEnabled", s.twoPopupsEnabled)
-            .putBoolean("autoExpandNotifications", s.autoExpandNotifications)
-            .putInt("autoExpandSeconds", s.autoExpandSeconds)
-            .putInt("notificationDurationSec", s.notificationDurationSec)
-            .putInt("autoCollapseSeconds", s.autoCollapseSeconds)
-            .putBoolean("tapToExpand", s.tapToExpand)
-            .putBoolean("tapNotificationOpensApp", s.tapNotificationOpensApp)
-            .putBoolean("swipeToDismiss", s.swipeToDismiss)
-            .putBoolean("syncClearSystemNotification", s.syncClearSystemNotification)
-            .putBoolean("touchOutsideToCollapse", s.touchOutsideToCollapse)
-            .putBoolean("showOnLockscreen", s.showOnLockscreen)
-            .putBoolean("redactOnLockscreen", s.redactOnLockscreen)
-            .putBoolean("hideInLandscape", s.hideInLandscape)
-            .putBoolean("hapticFeedback", s.hapticFeedback)
-            .putString("themeStyle", s.themeStyle.name)
-            .putString("animationStyle", s.animationStyle.name)
-            .putFloat("scale", s.scale)
-            .putInt("pillHeightDp", s.pillHeightDp)
-            .putInt("topOffsetDp", s.topOffsetDp)
-            .putInt("horizontalOffsetDp", s.horizontalOffsetDp)
-            .putInt("alignment", s.alignment)
-            .putBoolean("edgeGlowEnabled", s.edgeGlowEnabled)
-            .putBoolean("multicolorVisualizer", s.multicolorVisualizer)
-            .putBoolean("rotatingArtwork", s.rotatingArtwork)
-            .putBoolean("albumArtBlurBg", s.albumArtBlurBg)
-            .putBoolean("fillStatusBarGap", s.fillStatusBarGap)
-            .putBoolean("hasManualPosition", s.hasManualPosition)
-            .apply()
+        context.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit {
+            putBoolean("enabled", s.enabled)
+            putString("appLanguage", s.language.name)
+            putString("appThemeMode", s.appThemeMode.name)
+            putString("renderQualityMode", s.renderQualityMode.name)
+            putBoolean("music", s.musicEnabled)
+            putBoolean("charging", s.chargingEnabled)
+            putBoolean("notifications", s.notificationsEnabled)
+            putBoolean("timer", s.timerEnabled)
+            putBoolean("ongoingLive", s.ongoingLiveActivitiesEnabled)
+            putBoolean("callLive", s.callLiveEnabled)
+            putBoolean("navigationLive", s.navigationLiveEnabled)
+            putBoolean("downloadLive", s.downloadLiveEnabled)
+            putBoolean("bluetoothEvents", s.bluetoothEventsEnabled)
+            putBoolean("ringerEvents", s.ringerEventsEnabled)
+            putBoolean("allAppsEnabled", s.allAppsEnabled)
+            putStringSet("allowedPackages", s.allowedPackages.toSet())
+            putStringSet("blockedPackages", s.blockedPackages.toSet())
+            putString("favoritePackages", s.favoritePackages.distinct().joinToString(","))
+            putBoolean("gameModeEnabled", s.gameModeEnabled)
+            putString("gameModeAction", s.gameModeAction.name)
+            putStringSet("gamePackages", s.gamePackages.toSet())
+            putString("persistenceMode", s.persistenceMode.name)
+            putString("idleStyle", s.idleStyle.name)
+            putBoolean("keepNotificationsPersistent", s.keepNotificationsPersistent)
+            putBoolean("twoPopupsEnabled", s.twoPopupsEnabled)
+            putBoolean("autoExpandNotifications", s.autoExpandNotifications)
+            putInt("autoExpandSeconds", s.autoExpandSeconds)
+            putInt("notificationDurationSec", s.notificationDurationSec)
+            putInt("autoCollapseSeconds", s.autoCollapseSeconds)
+            putBoolean("tapToExpand", s.tapToExpand)
+            putBoolean("tapNotificationOpensApp", s.tapNotificationOpensApp)
+            putBoolean("swipeToDismiss", s.swipeToDismiss)
+            putBoolean("syncClearSystemNotification", s.syncClearSystemNotification)
+            putBoolean("touchOutsideToCollapse", s.touchOutsideToCollapse)
+            putBoolean("showOnLockscreen", s.showOnLockscreen)
+            putBoolean("redactOnLockscreen", s.redactOnLockscreen)
+            putBoolean("hideInLandscape", s.hideInLandscape)
+            putBoolean("hapticFeedback", s.hapticFeedback)
+            putString("themeStyle", s.themeStyle.name)
+            putString("animationStyle", s.animationStyle.name)
+            putFloat("scale", s.scale)
+            putInt("pillHeightDp", s.pillHeightDp)
+            putInt("topOffsetDp", s.topOffsetDp)
+            putInt("horizontalOffsetDp", s.horizontalOffsetDp)
+            putInt("alignment", s.alignment)
+            putBoolean("edgeGlowEnabled", s.edgeGlowEnabled)
+            putBoolean("multicolorVisualizer", s.multicolorVisualizer)
+            putBoolean("rotatingArtwork", s.rotatingArtwork)
+            putBoolean("albumArtBlurBg", s.albumArtBlurBg)
+            putBoolean("fillStatusBarGap", s.fillStatusBarGap)
+            putBoolean("hasManualPosition", s.hasManualPosition)
+        }
         IslandBus.updateSettings(s)
     }
 
     fun saveDeviceMetrics(context: Context, profile: DeviceCutoutProfile) {
         val prefs = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .putInt("detectedStatusBarDp", profile.statusBarHeightDp.coerceAtLeast(0))
-            .putInt("detectedCutoutBottomDp", profile.cutoutBottomDp.coerceAtLeast(0))
-            .putInt("detectedCutoutWidthDp", profile.cutoutWidthDp.coerceAtLeast(0))
-            .putString("detectedCutoutPosition", profile.cutoutPosition.name)
-            .apply()
+        prefs.edit {
+            putInt("detectedStatusBarDp", profile.statusBarHeightDp.coerceAtLeast(0))
+            putInt("detectedCutoutBottomDp", profile.cutoutBottomDp.coerceAtLeast(0))
+            putInt("detectedCutoutWidthDp", profile.cutoutWidthDp.coerceAtLeast(0))
+            putString("detectedCutoutPosition", profile.cutoutPosition.name)
+        }
     }
 
     fun restoreDeviceMetrics(context: Context) {
@@ -292,6 +329,7 @@ enum class MediaCustomActionKind {
 }
 
 /** Custom action exposed by a MediaSession (e.g., Shuffle, Favorite, Repeat) */
+@Stable
 data class MediaCustomActionItem(
     val action: String,
     val name: String,
@@ -304,6 +342,7 @@ data class MediaCustomActionItem(
 )
 
 /** 播放中媒體狀態（由 MediaWatcher 更新） */
+@Stable
 data class MediaState(
     val packageName: String = "",
     val appLabel: String = "",
@@ -323,6 +362,7 @@ data class MediaState(
 )
 
 /** 通知快捷動作按鈕（支援 Direct Reply） */
+@Stable
 data class NotificationActionItem(
     val index: Int,
     val title: String,
@@ -334,6 +374,7 @@ data class NotificationActionItem(
 )
 
 /** 通知與持續性 Live Activity 模型（所有圖示皆為縮小後的 Bitmap，避免 Drawable 卡頓） */
+@Stable
 data class NotificationActivity(
     val key: String,
     val packageName: String,
@@ -394,6 +435,7 @@ sealed interface SystemEvent {
 }
 
 /** 內建倒數計時器狀態（支援暫停與 +1 分鐘） */
+@Immutable
 data class TimerState(
     val endAtMillis: Long = 0,
     val totalMs: Long = 0,
@@ -477,6 +519,21 @@ object IslandBus {
 
     private val _cutoutPosition = MutableStateFlow(CutoutPosition.BEZEL_NO_CUTOUT)
     val cutoutPosition: StateFlow<CutoutPosition> = _cutoutPosition.asStateFlow()
+
+    private val _foregroundPackage = MutableStateFlow("")
+    val foregroundPackage: StateFlow<String> = _foregroundPackage.asStateFlow()
+
+    private val _foregroundGameActive = MutableStateFlow(false)
+    val foregroundGameActive: StateFlow<Boolean> = _foregroundGameActive.asStateFlow()
+
+    private val _manualGameModeActive = MutableStateFlow(false)
+    val manualGameModeActive: StateFlow<Boolean> = _manualGameModeActive.asStateFlow()
+
+    private val _powerSaveActive = MutableStateFlow(false)
+    val powerSaveActive: StateFlow<Boolean> = _powerSaveActive.asStateFlow()
+
+    private val _displayRefreshRateHz = MutableStateFlow(60f)
+    val displayRefreshRateHz: StateFlow<Float> = _displayRefreshRateHz.asStateFlow()
 
     fun updateSettings(s: IslandSettings) {
         _settings.value = s
@@ -672,6 +729,28 @@ object IslandBus {
         _cutoutPosition.value = position
     }
 
+    fun setForegroundPackage(pkg: String) {
+        _foregroundPackage.value = pkg
+    }
+
+    fun setForegroundGameActive(active: Boolean) {
+        _foregroundGameActive.value = active
+    }
+
+    fun setManualGameModeActive(active: Boolean) {
+        _manualGameModeActive.value = active
+    }
+
+    fun setPowerSaveActive(active: Boolean) {
+        _powerSaveActive.value = active
+    }
+
+    fun setDisplayRefreshRateHz(hz: Float) {
+        if (hz.isFinite() && hz >= 30f) {
+            _displayRefreshRateHz.value = hz
+        }
+    }
+
     fun updateDeviceMetrics(profile: DeviceCutoutProfile, fromActivityWindow: Boolean = false) {
         if (profile.statusBarHeightDp > 0) {
             _statusBarHeightDp.value = profile.statusBarHeightDp
@@ -702,6 +781,8 @@ object IslandBus {
         _media.value = null
         _selectedActivityId.value = null
         _manualCollapsedAutoKey.value = null
+        _foregroundGameActive.value = false
+        _manualGameModeActive.value = false
     }
 
     private var lastToggleAtMillis: Long = 0

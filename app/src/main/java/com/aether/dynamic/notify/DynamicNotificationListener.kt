@@ -522,15 +522,29 @@ class DynamicNotificationListener : NotificationListenerService() {
     private fun extractMessagingStyle(extras: Bundle): RichTextResult? {
         val messagesParcelables = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             ?: return null
-        val messages = Notification.MessagingStyle.Message.getMessagesFromBundleArray(messagesParcelables)
-        if (messages.isNullOrEmpty()) return null
-
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
             ?.toString().orEmpty()
-        val latest = messages.last()
-        val sender = latest.senderPerson?.name?.toString()
-            ?: latest.sender?.toString().orEmpty()
-        val body = latest.text?.toString().orEmpty()
+
+        val sender: String
+        val body: String
+        val avatarIcon: Icon?
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val messages = Notification.MessagingStyle.Message.getMessagesFromBundleArray(messagesParcelables)
+            if (messages.isNullOrEmpty()) return null
+            val latest = messages.last()
+            sender = latest.senderPerson?.name?.toString()
+                ?: latest.sender?.toString().orEmpty()
+            body = latest.text?.toString().orEmpty()
+            avatarIcon = latest.senderPerson?.icon
+        } else {
+            val latestBundle = messagesParcelables.filterIsInstance<Bundle>().lastOrNull()
+                ?: return null
+            val senderPerson = latestBundle.getParcelable<android.app.Person>("sender_person")
+            sender = senderPerson?.name?.toString()
+                ?: latestBundle.getCharSequence("sender")?.toString().orEmpty()
+            body = latestBundle.getCharSequence("text")?.toString().orEmpty()
+            avatarIcon = senderPerson?.icon
+        }
         val title = when {
             conversationTitle.isNotBlank() && sender.isNotBlank() && conversationTitle != sender ->
                 "$conversationTitle · $sender"
@@ -538,7 +552,7 @@ class DynamicNotificationListener : NotificationListenerService() {
             sender.isNotBlank() -> sender
             else -> ""
         }
-        val avatar = latest.senderPerson?.icon?.let { loadIconBitmap(it, 128) }
+        val avatar = avatarIcon?.let { loadIconBitmap(it, 128) }
         return RichTextResult(
             title = title,
             text = body,

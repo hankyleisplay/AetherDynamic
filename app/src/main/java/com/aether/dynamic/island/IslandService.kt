@@ -103,8 +103,12 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
                     IslandBus.setScreenInteractive(true)
+                    refreshPerformanceMetrics()
                     refreshVisibility()
                     DynamicNotificationListener.syncActiveNotifications()
+                }
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    refreshPerformanceMetrics()
                 }
             }
         }
@@ -243,6 +247,14 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             Prefs.restoreDeviceMetrics(this)
             val profile = DeviceCutoutDetector.detect(this)
             IslandBus.updateDeviceMetrics(profile, fromActivityWindow = false)
+        }
+        refreshPerformanceMetrics()
+    }
+
+    private fun refreshPerformanceMetrics() {
+        runCatching {
+            IslandBus.setDisplayRefreshRateHz(DevicePerformanceProfile.readRefreshRateHz(this))
+            IslandBus.setPowerSaveActive(DevicePerformanceProfile.isPowerSave(this))
         }
     }
 
@@ -395,6 +407,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                     addAction(Intent.ACTION_SCREEN_OFF)
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
                 },
                 ContextCompat.RECEIVER_EXPORTED,
             )
@@ -630,7 +643,17 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
                                 (it.kind == ActivityKind.TIMER && !it.isPaused)
                         }
                     )
-                delay(if (fastTick) 500L else 1_000L)
+                val hasPassiveActivity = isScreenInteractive && (
+                    IslandBus.media.value != null ||
+                        IslandBus.notifications.value.isNotEmpty() ||
+                        IslandBus.systemEvent.value != null
+                    )
+                val delayMs = when {
+                    fastTick -> 500L
+                    hasPassiveActivity -> 1_000L
+                    else -> 1_500L
+                }
+                delay(delayMs)
             }
         }
     }

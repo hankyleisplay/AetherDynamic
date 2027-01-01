@@ -233,8 +233,7 @@ object AppUpdater {
         }
     }
 
-    /** 目前 Android 版本是否支援未知來源安裝授權頁（API 26+ 皆可） */
+    /** 目前 Android 版本是否支援未知來源安裝授權頁（minSdk 29 皆支援） */
     fun canRequestInstall(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            context.packageManager.canRequestPackageInstalls()
+        context.packageManager.canRequestPackageInstalls()
 }

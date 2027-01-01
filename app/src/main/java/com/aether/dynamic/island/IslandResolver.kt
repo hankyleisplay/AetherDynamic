@@ -96,6 +96,7 @@ sealed interface IslandItem {
  * Dynamic Island 當下要渲染的完整畫面狀態：
  * 支援主膠囊 (primary)、雙活動分裂右側圓球 (secondary)、滑動切換列表與自動展開判斷。
  */
+@androidx.compose.runtime.Stable
 data class IslandDisplayState(
     val visible: Boolean,
     val primary: IslandItem,

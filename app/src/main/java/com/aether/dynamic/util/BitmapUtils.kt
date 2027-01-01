@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -34,7 +36,7 @@ object BitmapUtils {
             val ratio = min(1f, maxPx.toFloat() / max(intrinsicW, intrinsicH).toFloat())
             val targetW = (intrinsicW * ratio).roundToInt().coerceAtLeast(1)
             val targetH = (intrinsicH * ratio).roundToInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(targetW, targetH)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, targetW, targetH)
             drawable.draw(canvas)
@@ -64,7 +66,7 @@ object BitmapUtils {
         val targetW = (w * ratio).roundToInt().coerceAtLeast(1)
         val targetH = (h * ratio).roundToInt().coerceAtLeast(1)
         return try {
-            val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+            val scaled = bitmap.scale(targetW, targetH)
             if (scaled.config == Bitmap.Config.HARDWARE) {
                 scaled.copy(Bitmap.Config.ARGB_8888, false)
             } else {
