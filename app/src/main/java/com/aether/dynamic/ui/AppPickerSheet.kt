@@ -119,10 +119,11 @@ fun AppPickerSheet(
         }
     }
 
+    val palette = AetherGlassTheme.palette
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = AetherNavySurface,
+        containerColor = palette.sheetSurface,
     ) {
         Column(
             modifier = Modifier
@@ -133,19 +134,19 @@ fun AppPickerSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text(title, color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
                 }
                 if (maxSelection != null) {
                     Text(
                         "${selectedPackages.size}/$maxSelection",
-                        color = AetherBlue,
+                        color = palette.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = strings.pickerCloseDesc, tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = strings.pickerCloseDesc, tint = palette.textPrimary)
                 }
             }
 
@@ -188,7 +189,7 @@ fun AppPickerSheet(
                         .fillMaxWidth()
                         .height(220.dp),
                 ) {
-                    CircularProgressIndicator(color = AetherBlue)
+                    CircularProgressIndicator(color = palette.accent)
                 }
             } else {
                 LazyColumn(
@@ -208,7 +209,7 @@ fun AppPickerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (checked) AetherBlue.copy(alpha = 0.14f) else Color.Transparent)
+                                .background(if (checked) palette.accentSoft else Color.Transparent)
                                 .clickable(enabled = canToggle) {
                                     val next = if (checked) selectedPackages - entry.packageName
                                     else selectedPackages + entry.packageName
@@ -231,16 +232,16 @@ fun AppPickerSheet(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(RoundedCornerShape(9.dp))
-                                        .background(Color.White.copy(alpha = 0.1f)),
+                                        .background(palette.glassSubtleFill),
                                 ) {
-                                    Icon(Icons.Filled.Apps, contentDescription = null, tint = Color.White)
+                                    Icon(Icons.Filled.Apps, contentDescription = null, tint = palette.textPrimary)
                                 }
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = entry.label,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
@@ -248,7 +249,7 @@ fun AppPickerSheet(
                                 )
                                 Text(
                                     text = entry.packageName,
-                                    color = Color.White.copy(alpha = 0.45f),
+                                    color = palette.textTertiary,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

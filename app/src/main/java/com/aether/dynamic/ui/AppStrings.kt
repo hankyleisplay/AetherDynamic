@@ -2,11 +2,16 @@ package com.aether.dynamic.ui
 
 import com.aether.dynamic.island.AnimationStyle
 import com.aether.dynamic.island.AppLanguage
+import com.aether.dynamic.island.AppThemeMode
 import com.aether.dynamic.island.CutoutPosition
 import com.aether.dynamic.island.DeviceFormFactor
+import com.aether.dynamic.island.GameModeAction
 import com.aether.dynamic.island.IdleStyle
+import com.aether.dynamic.island.IslandPhase
 import com.aether.dynamic.island.IslandThemeStyle
 import com.aether.dynamic.island.PersistenceMode
+import com.aether.dynamic.island.RenderQualityMode
+import com.aether.dynamic.island.RenderTier
 import java.util.Locale
 
 /** Returns true when English UI should be active for the given preference and locale. */
@@ -299,6 +304,122 @@ data class AppStrings(
     val cdFavorite: String get() = if (isEnglish) "Favorite" else "加入最愛"
     val cdRepeat: String get() = if (isEnglish) "Repeat" else "重複播放"
     val cdAudioOutput: String get() = if (isEnglish) "Audio Output Device" else "切換音訊輸出裝置"
+
+    // App appearance (Liquid Glass Light / Dark / System)
+    val appThemeCardTitle: String get() = if (isEnglish) "App Appearance" else "介面外觀"
+    val appThemeCardSubtitle: String get() = if (isEnglish) "Choose light, dark, or system Liquid Glass" else "選擇淺色、深色或跟隨系統的液態玻璃介面"
+    fun appThemeLabel(mode: AppThemeMode): String = when (mode) {
+        AppThemeMode.SYSTEM -> if (isEnglish) "System" else "跟隨系統"
+        AppThemeMode.DARK -> if (isEnglish) "Dark Glass" else "深色玻璃"
+        AppThemeMode.LIGHT -> if (isEnglish) "Light Glass" else "淺色玻璃"
+    }
+
+    // Performance & display refresh rate
+    val performanceCardTitle: String get() = if (isEnglish) "Display & Render Quality" else "顯示與渲染品質"
+    val performanceCardSubtitle: String get() = if (isEnglish) "Adapts spring physics, blur, and motion to your panel" else "自動依更新率與裝置效能調整彈簧曲線、模糊與動態光效"
+    fun renderQualityLabel(mode: RenderQualityMode): String = when (mode) {
+        RenderQualityMode.AUTO -> if (isEnglish) "Auto" else "自動"
+        RenderQualityMode.HIGH -> if (isEnglish) "High" else "高畫質"
+        RenderQualityMode.BALANCED -> if (isEnglish) "Balanced" else "平衡"
+        RenderQualityMode.ECO -> if (isEnglish) "Eco" else "省電"
+    }
+    fun renderQualityDesc(mode: RenderQualityMode): String = when (mode) {
+        RenderQualityMode.AUTO -> if (isEnglish) "Follows battery saver and memory tier automatically" else "自動偵測省電模式與裝置記憶體並最佳化渲染"
+        RenderQualityMode.HIGH -> if (isEnglish) "Full optical blur, ambient glow, and waveform motion" else "啟用完整光學柔焦、動態彩光與波形動畫"
+        RenderQualityMode.BALANCED -> if (isEnglish) "Crisp motion with blur and glow pulse trimmed" else "保留流暢動畫，停用耗能柔焦與呼吸微光"
+        RenderQualityMode.ECO -> if (isEnglish) "Static optics with minimal GPU and battery use" else "靜態光學樣式，最大化省電與穩定度"
+    }
+    fun displayRefreshBadge(hz: Int): String = "${hz} Hz"
+    fun renderTierLabel(tier: RenderTier): String = when (tier) {
+        RenderTier.HIGH -> if (isEnglish) "High" else "高畫質"
+        RenderTier.BALANCED -> if (isEnglish) "Balanced" else "平衡"
+        RenderTier.ECO -> if (isEnglish) "Eco" else "省電"
+    }
+    fun renderTierStatusLine(tier: RenderTier, powerSave: Boolean, lowRam: Boolean): String = when {
+        isEnglish -> {
+            val reason = when {
+                powerSave -> " · Battery saver active"
+                lowRam -> " · Low-RAM device"
+                else -> ""
+            }
+            "Active tier: ${renderTierLabel(tier)}$reason"
+        }
+        else -> {
+            val reason = when {
+                powerSave -> " · 省電模式運作中"
+                lowRam -> " · 低記憶體裝置"
+                else -> ""
+            }
+            "目前渲染層級：${renderTierLabel(tier)}$reason"
+        }
+    }
+
+    // Game mode
+    val gameModeCardTitle: String get() = if (isEnglish) "Game Mode" else "遊戲模式"
+    val gameModeCardSubtitle: String get() = if (isEnglish) "Keep full-screen gameplay distraction-free" else "遊玩期間避免動態島干擾視野與觸控"
+    val gameModeToggleTitle: String get() = if (isEnglish) "Enable Game Mode" else "啟用遊戲模式"
+    val gameModeToggleDesc: String get() = if (isEnglish) "Applies rule to detected games or selected apps" else "對偵測到的遊戲或自訂清單中的 App 套用規則"
+    val gameModeActionHeader: String get() = if (isEnglish) "Behavior while gaming" else "遊戲中行為"
+    fun gameModeActionLabel(action: GameModeAction): String = when (action) {
+        GameModeAction.HIDE -> if (isEnglish) "Auto-Hide Island" else "完全隱藏膠囊"
+        GameModeAction.MINIMAL_COMPACT -> if (isEnglish) "Minimal Pill" else "極簡收合模式"
+    }
+    val gameModeManualTitle: String get() = if (isEnglish) "Manual Game Mode" else "手動開啟遊戲模式"
+    val gameModeManualDesc: String get() = if (isEnglish) "Instant override even without Accessibility enabled" else "未啟用無障礙服務時也能一鍵切換"
+    val gameModeActiveBadge: String get() = if (isEnglish) "Active" else "生效中"
+    val gameModeInactiveBadge: String get() = if (isEnglish) "Idle" else "未觸發"
+    fun gameModePackagesButton(count: Int): String = if (isEnglish) {
+        if (count == 0) "Select Custom Game Apps" else "Custom Game Apps ($count)"
+    } else {
+        if (count == 0) "選擇自訂遊戲 App" else "已選自訂遊戲 App（$count）"
+    }
+    val gameModePickerTitle: String get() = if (isEnglish) "Game Mode Apps" else "遊戲模式清單"
+    val gameModePickerSubtitle: String get() = if (isEnglish) "Select games or immersive apps to trigger Game Mode" else "勾選要觸發遊戲模式的遊戲或全螢幕 App"
+    val gameModeLimitationNote: String get() = if (isEnglish) {
+        "Android restricts background foreground-app inspection. Automatic detection reads only the window package name when the optional Accessibility service is enabled (no screen content is read). Without it, use Manual Game Mode or Auto-hide in landscape."
+    } else {
+        "Android 系統限制背景讀取前景 App。開啟選配無障礙服務後，僅讀取視窗套件名稱以判斷遊戲（絕不讀取螢幕文字）。若未開啟，可使用手動切換或橫向自動隱藏。"
+    }
+
+    // Settings backup (JSON import / export)
+    val backupCardTitle: String get() = if (isEnglish) "Settings Backup" else "設定備份與還原"
+    val backupCardSubtitle: String get() = if (isEnglish) "Export or import preferences as a local JSON file" else "將個人設定匯出或匯入為本機 JSON 檔案"
+    val backupCardDesc: String get() = if (isEnglish) {
+        "Includes theme, layout, app lists, game mode, and gesture rules. Notifications and media are never included."
+    } else {
+        "包含介面主題、膠囊位置、App 清單、遊戲模式與互動偏好，不含任何通知或媒體內容。"
+    }
+    val exportSettingsButton: String get() = if (isEnglish) "Export JSON" else "匯出 JSON"
+    val importSettingsButton: String get() = if (isEnglish) "Import JSON" else "匯入 JSON"
+    val exportSuccessMsg: String get() = if (isEnglish) "Settings exported successfully." else "設定已成功匯出。"
+    val exportFailedMsg: String get() = if (isEnglish) "Could not export settings." else "設定匯出失敗。"
+    val importSuccessMsg: String get() = if (isEnglish) "Settings imported and applied." else "設定已匯入並套用。"
+    fun importSuccessWithWarningsMsg(count: Int): String = if (isEnglish) {
+        "Imported with $count minor warning(s)."
+    } else {
+        "已匯入設定（有 $count 項略過或自動修正）。"
+    }
+    fun importFailedMsg(reason: String): String = if (isEnglish) {
+        "Import failed: $reason"
+    } else {
+        "匯入失敗：$reason"
+    }
+
+    // Engine phase badge & privacy banner
+    fun phaseLabel(phase: IslandPhase): String = when (phase) {
+        IslandPhase.HIDDEN -> if (isEnglish) "Hidden" else "隱藏"
+        IslandPhase.IDLE -> if (isEnglish) "Idle Pill" else "待機膠囊"
+        IslandPhase.COMPACT -> if (isEnglish) "Compact" else "收合"
+        IslandPhase.DUAL_ACTIVITY -> if (isEnglish) "Dual Split" else "雙活動分裂"
+        IslandPhase.EXPANDED -> if (isEnglish) "Expanded" else "已展開"
+    }
+    val accessibilityPrivacyBanner: String get() = if (isEnglish) {
+        "Privacy guarantee: Optional Accessibility is used solely for status-bar overlay depth and reading the foreground app package name for Game Mode. Screen text is never read or uploaded."
+    } else {
+        "隱私承諾：選配無障礙服務僅用於狀態列上方顯示層級，以及判斷前景套件名稱以啟用遊戲模式。絕不讀取螢幕文字，所有資料 100% 留在本機。"
+    }
+    val sandboxTapHint: String get() = if (isEnglish) "Tap the capsule to expand or collapse" else "點擊上方膠囊即可切換展開與收合"
+    val idlePreviewHint: String get() = if (isEnglish) "Live idle capsule preview" else "即時待機膠囊預覽"
 
     fun timerRemainingText(formatted: String, paused: Boolean): String =
         if (isEnglish) {

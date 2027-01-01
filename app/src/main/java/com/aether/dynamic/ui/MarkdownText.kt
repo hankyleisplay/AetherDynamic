@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
+    val palette = AetherGlassTheme.palette
     val blocks = remember(markdown) { parseBlocks(markdown) }
     Column(
         modifier = modifier
@@ -44,8 +45,8 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Heading -> Text(
-                    text = inline(block.text),
-                    color = Color.White,
+                    text = inline(block.text, palette),
+                    color = palette.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = when (block.level) {
                         1 -> 17.sp
@@ -55,26 +56,26 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 is MdBlock.Bullet -> Row(Modifier.fillMaxWidth()) {
-                    Text("•  ", color = AetherCyan, fontSize = 12.sp)
+                    Text("•  ", color = palette.accent, fontSize = 12.sp)
                     Text(
-                        text = inline(block.text),
-                        color = Color.White.copy(alpha = 0.80f),
+                        text = inline(block.text, palette),
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                     )
                 }
                 is MdBlock.Numbered -> Row(Modifier.fillMaxWidth()) {
-                    Text("${block.number}.  ", color = AetherCyan, fontSize = 12.sp)
+                    Text("${block.number}.  ", color = palette.accent, fontSize = 12.sp)
                     Text(
-                        text = inline(block.text),
-                        color = Color.White.copy(alpha = 0.80f),
+                        text = inline(block.text, palette),
+                        color = palette.textSecondary,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                     )
                 }
                 is MdBlock.Quote -> Text(
-                    text = inline(block.text),
-                    color = Color.White.copy(alpha = 0.60f),
+                    text = inline(block.text, palette),
+                    color = palette.textTertiary,
                     fontStyle = FontStyle.Italic,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -82,18 +83,18 @@ fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
                 )
                 is MdBlock.Code -> Text(
                     text = block.text,
-                    color = AetherCyan.copy(alpha = 0.9f),
+                    color = palette.accentSecondary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                 )
                 MdBlock.Divider -> HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.15f),
+                    color = palette.divider,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
                 is MdBlock.Paragraph -> Text(
-                    text = inline(block.text),
-                    color = Color.White.copy(alpha = 0.80f),
+                    text = inline(block.text, palette),
+                    color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
@@ -175,24 +176,24 @@ private val inlineRegex = Regex(
 )
 
 /** 行內格式：**粗體**、*斜體*、`程式碼`、[文字](連結) */
-private fun inline(text: String): AnnotatedString = buildAnnotatedString {
+private fun inline(text: String, palette: AetherGlassPalette): AnnotatedString = buildAnnotatedString {
     var last = 0
     inlineRegex.findAll(text).forEach { match ->
         if (match.range.first > last) append(text.substring(last, match.range.first))
         val token = match.value
         when {
             token.startsWith("**") -> withStyle(
-                SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)
+                SpanStyle(fontWeight = FontWeight.Bold, color = palette.textPrimary)
             ) { append(token.drop(2).dropLast(2)) }
             token.startsWith("`") -> withStyle(
-                SpanStyle(fontFamily = FontFamily.Monospace, color = AetherCyan)
+                SpanStyle(fontFamily = FontFamily.Monospace, color = palette.accent)
             ) { append(token.drop(1).dropLast(1)) }
             token.startsWith("[") -> withLink(
                 LinkAnnotation.Url(
                     url = match.groupValues[5],
                     styles = TextLinkStyles(
                         style = SpanStyle(
-                            color = AetherCyan,
+                            color = palette.accent,
                             textDecoration = TextDecoration.Underline,
                         )
                     ),

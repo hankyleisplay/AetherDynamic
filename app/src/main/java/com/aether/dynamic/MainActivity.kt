@@ -3,15 +3,17 @@ package com.aether.dynamic
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import android.annotation.SuppressLint
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +27,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,20 +39,10 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +77,7 @@ import com.aether.dynamic.island.AppLanguage
 import com.aether.dynamic.island.AudioOutputType
 import com.aether.dynamic.island.DeviceCutoutDetector
 import com.aether.dynamic.island.DeviceCutoutProfile
+import com.aether.dynamic.island.DevicePerformanceProfile
 import com.aether.dynamic.island.IdleStyle
 import com.aether.dynamic.island.IslandAccessibilityService
 import com.aether.dynamic.island.IslandBus
@@ -93,6 +85,7 @@ import com.aether.dynamic.island.IslandCapsule
 import com.aether.dynamic.island.IslandDisplayState
 import com.aether.dynamic.island.IslandItem
 import com.aether.dynamic.island.IslandOverlayController
+import com.aether.dynamic.island.IslandPhase
 import com.aether.dynamic.island.IslandService
 import com.aether.dynamic.island.IslandSettings
 import com.aether.dynamic.island.IslandThemeStyle
@@ -106,23 +99,36 @@ import com.aether.dynamic.island.Prefs
 import com.aether.dynamic.island.SystemEvent
 import com.aether.dynamic.island.TimerState
 import com.aether.dynamic.notify.DynamicNotificationListener
-import com.aether.dynamic.ui.AetherCyan
 import com.aether.dynamic.ui.AetherDynamicTheme
-import com.aether.dynamic.ui.AetherNavyBg
-import com.aether.dynamic.ui.AetherNavyCard
-import com.aether.dynamic.ui.AetherNavySurface
 import com.aether.dynamic.ui.AppPickerSheet
 import com.aether.dynamic.ui.AppStrings
-import com.aether.dynamic.ui.AetherBlue
-import com.aether.dynamic.ui.AetherGreen
 import com.aether.dynamic.ui.AetherOrange
 import com.aether.dynamic.ui.AetherRed
 import com.aether.dynamic.ui.MarkdownText
-import com.aether.dynamic.ui.OledCardBorder
 import com.aether.dynamic.ui.Strings
 import com.aether.dynamic.update.AppUpdater
 import com.aether.dynamic.update.ReleaseInfo
 import com.aether.dynamic.util.Format
+import androidx.core.net.toUri
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.aether.dynamic.ui.BackupCard
+import com.aether.dynamic.ui.GameModeCard
+import com.aether.dynamic.ui.RenderQualityCard
+import com.aether.dynamic.ui.ThemeModeCard
+import com.aether.dynamic.ui.AetherGlassTheme
+import com.aether.dynamic.ui.LiquidGlassCard
+import com.aether.dynamic.ui.LiquidGlassPermissionRow
+import com.aether.dynamic.ui.LiquidGlassToggleRow
+import com.aether.dynamic.ui.LiquidGlassSlider
+import com.aether.dynamic.ui.LiquidGlassBackdrop
+import com.aether.dynamic.ui.LiquidGlassBottomBar
+import com.aether.dynamic.ui.LiquidGlassNavRail
+import com.aether.dynamic.ui.LiquidGlassStatusPill
+import com.aether.dynamic.ui.LiquidGlassHeroControlCard
+import com.aether.dynamic.ui.LiquidGlassChip
+import com.aether.dynamic.ui.LiquidGlassChipRow
+import com.aether.dynamic.ui.LiquidGlassInfoBanner
+import com.aether.dynamic.ui.NavTabSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -133,9 +139,22 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         IslandBus.updateSettings(Prefs.load(this))
         setContent {
-            AetherDynamicTheme {
+            val themeSettings by IslandBus.settings.collectAsState()
+            AetherDynamicTheme(themeMode = themeSettings.appThemeMode) {
+                val dark = AetherGlassTheme.palette.isDark
+                val act = this@MainActivity
+                DisposableEffect(dark) {
+                    act.enableEdgeToEdge(
+                        statusBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                        navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                    )
+                    onDispose { }
+                }
                 ControlCenterApp()
             }
         }
@@ -225,6 +244,12 @@ private fun ControlCenterApp() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 resumeTick++
+                IslandBus.setDisplayRefreshRateHz(
+                    com.aether.dynamic.island.DevicePerformanceProfile.readRefreshRateHz(context)
+                )
+                IslandBus.setPowerSaveActive(
+                    com.aether.dynamic.island.DevicePerformanceProfile.isPowerSave(context)
+                )
                 if (IslandBus.settings.value.enabled && IslandBus.serviceRunning.value) {
                     DynamicNotificationListener.syncActiveNotifications()
                 }
@@ -267,94 +292,102 @@ private fun ControlCenterApp() {
         }
     }
 
-    Scaffold(
-        containerColor = AetherNavyBg,
-        bottomBar = {
-            NavigationBar(
-                containerColor = AetherNavySurface.copy(alpha = 0.96f),
-                tonalElevation = 0.dp,
-                modifier = Modifier.navigationBarsPadding(),
-            ) {
-                ControlTab.entries.forEach { tab ->
-                    val tabLabel = tab.label(strings)
-                    NavigationBarItem(
-                        selected = currentTab == tab,
-                        onClick = { currentTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tabLabel) },
-                        label = { Text(tabLabel, fontSize = 11.5.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AetherBlue,
-                            selectedTextColor = AetherBlue,
-                            indicatorColor = AetherBlue.copy(alpha = 0.16f),
-                            unselectedIconColor = Color.White.copy(alpha = 0.55f),
-                            unselectedTextColor = Color.White.copy(alpha = 0.55f),
-                        ),
+    val tabSpecs = remember(strings) {
+        ControlTab.entries.map { NavTabSpec(it, it.icon, it.label(strings)) }
+    }
+    val running = settings.enabled && (serviceRunning || accessibilityActive)
+
+    val tabContent: @Composable (Boolean) -> Unit = { isWide ->
+        when (currentTab) {
+            ControlTab.HOME -> HomeTab(
+                isWide = isWide,
+                settings = settings,
+                strings = strings,
+                serviceRunning = serviceRunning,
+                accessibilityActive = accessibilityActive,
+                overlayGranted = overlayGranted,
+                notificationGranted = notificationGranted,
+                accessibilityGranted = accessibilityGranted,
+                batteryIgnored = batteryIgnored,
+                postNotifGranted = postNotifGranted,
+                btGranted = btGranted,
+                batteryPercent = if (battery >= 0) battery else 84,
+                isCharging = isCharging,
+                onUpdateSettings = ::updateSettings,
+                onStart = {
+                    val next = IslandBus.settings.value.copy(enabled = true)
+                    Prefs.save(context, next)
+                    IslandAccessibilityService.syncOverlay()
+                    IslandService.startIfEnabled(context)
+                    DynamicNotificationListener.syncActiveNotifications()
+                },
+                onStop = {
+                    val next = IslandBus.settings.value.copy(enabled = false)
+                    Prefs.save(context, next)
+                    IslandBus.clearSensitiveOnStop()
+                    IslandAccessibilityService.syncOverlay()
+                    IslandService.stop(context)
+                },
+            )
+
+            ControlTab.APPS -> AppsTab(
+                settings = settings,
+                strings = strings,
+                onUpdateSettings = ::updateSettings,
+            )
+
+            ControlTab.APPEARANCE -> AppearanceTab(
+                settings = settings,
+                strings = strings,
+                batteryPercent = if (battery >= 0) battery else 84,
+                isCharging = isCharging,
+                onUpdateSettings = ::updateSettings,
+            )
+
+            ControlTab.BEHAVIOR -> BehaviorTab(
+                settings = settings,
+                strings = strings,
+                onUpdateSettings = ::updateSettings,
+                onApplyImported = { imported -> updateSettings { imported.copy(enabled = it.enabled) } },
+            )
+        }
+    }
+
+    LiquidGlassBackdrop {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 600.dp
+            if (wide) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
+                ) {
+                    LiquidGlassNavRail(
+                        items = tabSpecs,
+                        selected = currentTab,
+                        running = running,
+                        statusLabel = if (running) strings.statusRunning else strings.statusStandby,
+                        onSelect = { currentTab = it },
+                    )
+                    Box(Modifier.weight(1f).fillMaxSize()) { tabContent(true) }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .statusBarsPadding(),
+                    ) { tabContent(false) }
+                    LiquidGlassBottomBar(
+                        items = tabSpecs,
+                        selected = currentTab,
+                        onSelect = { currentTab = it },
+                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0A0F1D), AetherNavyBg, Color(0xFF040508))
-                    )
-                )
-                .statusBarsPadding()
-                .padding(innerPadding),
-        ) {
-            when (currentTab) {
-                ControlTab.HOME -> HomeTab(
-                    settings = settings,
-                    strings = strings,
-                    serviceRunning = serviceRunning,
-                    accessibilityActive = accessibilityActive,
-                    overlayGranted = overlayGranted,
-                    notificationGranted = notificationGranted,
-                    accessibilityGranted = accessibilityGranted,
-                    batteryIgnored = batteryIgnored,
-                    postNotifGranted = postNotifGranted,
-                    btGranted = btGranted,
-                    batteryPercent = if (battery >= 0) battery else 84,
-                    isCharging = isCharging,
-                    onUpdateSettings = ::updateSettings,
-                    onStart = {
-                        val next = IslandBus.settings.value.copy(enabled = true)
-                        Prefs.save(context, next)
-                        IslandAccessibilityService.syncOverlay()
-                        IslandService.startIfEnabled(context)
-                        DynamicNotificationListener.syncActiveNotifications()
-                    },
-                    onStop = {
-                        val next = IslandBus.settings.value.copy(enabled = false)
-                        Prefs.save(context, next)
-                        IslandBus.clearSensitiveOnStop()
-                        IslandAccessibilityService.syncOverlay()
-                        IslandService.stop(context)
-                    },
-                )
-
-                ControlTab.APPS -> AppsTab(
-                    settings = settings,
-                    strings = strings,
-                    onUpdateSettings = ::updateSettings,
-                )
-
-                ControlTab.APPEARANCE -> AppearanceTab(
-                    settings = settings,
-                    strings = strings,
-                    batteryPercent = if (battery >= 0) battery else 84,
-                    isCharging = isCharging,
-                    onUpdateSettings = ::updateSettings,
-                )
-
-                ControlTab.BEHAVIOR -> BehaviorTab(
-                    settings = settings,
-                    strings = strings,
-                    onUpdateSettings = ::updateSettings,
-                )
             }
         }
     }
@@ -364,8 +397,10 @@ private fun ControlCenterApp() {
 // 分頁 1：控制台（主開關 + 即時互動沙盒 + 權限引導 + 快速計時器）
 // =========================================================================
 
+@SuppressLint("BatteryLife")
 @Composable
 private fun HomeTab(
+    isWide: Boolean,
     settings: IslandSettings,
     strings: AppStrings,
     serviceRunning: Boolean,
@@ -388,103 +423,11 @@ private fun HomeTab(
     val stopEnabled = running || serviceRunning || accessibilityActive || settings.enabled
     val canStart = overlayGranted || accessibilityGranted
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // 頂部標題與狀態膠囊（首屏必現）
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Aether Dynamic",
-                    color = Color.White,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = strings.headerSubtitle,
-                    color = Color.White.copy(alpha = 0.62f),
-                    fontSize = 12.sp,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (running) AetherGreen.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (running) AetherGreen else Color.White.copy(alpha = 0.45f))
-                )
-                Text(
-                    text = if (running) strings.statusRunning else strings.statusStandby,
-                    color = if (running) AetherGreen else Color.White.copy(alpha = 0.75f),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        // 主控啟動卡（確保啟動按鈕在首屏無需捲動即完全可見）
-        GlassCard {
-            Text(
-                text = when {
-                    running && accessibilityActive -> strings.controlRunningEnhanced
-                    running -> strings.controlRunning
-                    !canStart -> strings.controlNeedPermission
-                    else -> strings.controlReady
-                },
-                color = Color.White,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = onStart,
-                    enabled = canStart && !running,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AetherBlue,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(strings.startButton, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(
-                    onClick = onStop,
-                    enabled = stopEnabled,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (stopEnabled) AetherRed.copy(alpha = 0.55f) else OledCardBorder),
-                    modifier = Modifier.weight(0.7f),
-                ) {
-                    Text(strings.stopButton, color = if (stopEnabled) Color.White else Color.White.copy(alpha = 0.38f))
-                }
-            }
-        }
-
-        // 互動式即時動態島沙盒（可在 App 內直接體驗液態展開與特效）
-        InteractiveSandboxCard(
-            settings = settings,
-            strings = strings,
-            batteryPercent = batteryPercent,
-            isCharging = isCharging,
-        )
-
+    val permissionsCard: @Composable () -> Unit = {
         // 權限清單
         GlassCard(title = strings.permissionsTitle) {
+            LiquidGlassInfoBanner(text = strings.accessibilityPrivacyBanner)
+            Spacer(Modifier.height(6.dp))
             PermissionChecklistRow(
                 title = strings.permOverlayTitle,
                 description = strings.permOverlayDesc,
@@ -494,7 +437,7 @@ private fun HomeTab(
                     context.startActivity(
                         Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
+                            "package:${context.packageName}".toUri(),
                         )
                     )
                 },
@@ -527,7 +470,7 @@ private fun HomeTab(
                         context.startActivity(
                             Intent(
                                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:${context.packageName}"),
+                                "package:${context.packageName}".toUri(),
                             )
                         )
                     }.onFailure {
@@ -571,6 +514,9 @@ private fun HomeTab(
             }
         }
 
+    }
+
+    val quickTimerCard: @Composable () -> Unit = {
         // 內建倒數計時器
         GlassCard(title = strings.quickTimerTitle) {
             var remainingText by remember { mutableStateOf("") }
@@ -593,7 +539,8 @@ private fun HomeTab(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
                 listOf(1, 5, 10, 15, 30).forEach { mins ->
-                    FilterChip(
+                    LiquidGlassChip(
+                        label = strings.quickTimerChip(mins),
                         selected = false,
                         onClick = {
                             val total = mins * 60_000L
@@ -607,7 +554,6 @@ private fun HomeTab(
                             if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
                             IslandService.startIfEnabled(context)
                         },
-                        label = { Text(strings.quickTimerChip(mins)) },
                     )
                 }
             }
@@ -627,7 +573,91 @@ private fun HomeTab(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+    }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = if (isWide) 1040.dp else 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Aether Dynamic",
+                    color = AetherGlassTheme.palette.textPrimary,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = strings.headerSubtitle,
+                    color = AetherGlassTheme.palette.textSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            LiquidGlassStatusPill(
+                text = if (running) strings.statusRunning else strings.statusStandby,
+                active = running,
+            )
+        }
+
+        LiquidGlassHeroControlCard(
+            statusMessage = when {
+                running && accessibilityActive -> strings.controlRunningEnhanced
+                running -> strings.controlRunning
+                !canStart -> strings.controlNeedPermission
+                else -> strings.controlReady
+            },
+            startLabel = strings.startButton,
+            stopLabel = strings.stopButton,
+            canStart = canStart,
+            running = running,
+            stopEnabled = stopEnabled,
+            onStart = onStart,
+            onStop = onStop,
+        )
+
+            if (isWide) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(Modifier.weight(1.05f)) {
+                        InteractiveSandboxCard(
+                            settings = settings,
+                            strings = strings,
+                            batteryPercent = batteryPercent,
+                            isCharging = isCharging,
+                        )
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(0.95f),
+                    ) {
+                        permissionsCard()
+                        quickTimerCard()
+                    }
+                }
+            } else {
+                InteractiveSandboxCard(
+                    settings = settings,
+                    strings = strings,
+                    batteryPercent = batteryPercent,
+                    isCharging = isCharging,
+                )
+                permissionsCard()
+                quickTimerCard()
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 
@@ -651,6 +681,19 @@ private fun InteractiveSandboxCard(
     var demoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var demoStopwatchBase by remember { mutableLongStateOf(System.currentTimeMillis() - 18_420L) }
     var demoTimerEnd by remember { mutableLongStateOf(System.currentTimeMillis() + 158_000L) }
+    val context = LocalContext.current
+    val palette = AetherGlassTheme.palette
+    val hz by IslandBus.displayRefreshRateHz.collectAsState()
+    val powerSave by IslandBus.powerSaveActive.collectAsState()
+    val perfProfile = remember(settings.renderQualityMode, hz, powerSave) {
+        DevicePerformanceProfile.resolve(
+            mode = settings.renderQualityMode,
+            refreshRateHz = hz,
+            isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
+            isPowerSaveMode = powerSave,
+            sdkInt = Build.VERSION.SDK_INT,
+        )
+    }
 
     LaunchedEffect(scene, demoPlaying) {
         if (scene == DemoScene.STOPWATCH) {
@@ -698,7 +741,22 @@ private fun InteractiveSandboxCard(
         )
     }
 
-    GlassCard(title = strings.sandboxTitle) {
+    val previewPhase = when {
+        demoExpanded -> IslandPhase.EXPANDED
+        demoState.primary is IslandItem.IdleItem -> IslandPhase.IDLE
+        demoState.secondary != null -> IslandPhase.DUAL_ACTIVITY
+        else -> IslandPhase.COMPACT
+    }
+
+    LiquidGlassCard(
+        title = strings.sandboxTitle,
+        trailingBadge = {
+            LiquidGlassStatusPill(
+                text = strings.phaseLabel(previewPhase),
+                active = demoExpanded || previewPhase != IslandPhase.IDLE,
+            )
+        },
+    ) {
         Box(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
@@ -706,9 +764,10 @@ private fun InteractiveSandboxCard(
                 .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF1A2238), Color(0xFF0E1424))
+                        listOf(palette.previewStageTop, palette.previewStageBottom)
                     )
                 )
+                .border(1.dp, palette.previewStageBorder, RoundedCornerShape(22.dp))
                 .padding(horizontal = 8.dp, vertical = 14.dp),
         ) {
             IslandCapsule(
@@ -721,6 +780,7 @@ private fun InteractiveSandboxCard(
                 nowMillis = demoNow,
                 quickReplyKey = demoReplyKey,
                 flashlightOn = demoFlash,
+                performanceProfile = perfProfile,
                 onTapPrimary = { demoExpanded = !demoExpanded; if (!demoExpanded) demoReplyKey = null },
                 onLongPressPrimary = { demoExpanded = !demoExpanded },
                 onTapSecondary = {
@@ -766,23 +826,24 @@ private fun InteractiveSandboxCard(
                 onOpenSettings = {},
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-        ) {
-            DemoScene.entries.forEach { entry ->
-                FilterChip(
-                    selected = scene == entry,
-                    onClick = {
-                        scene = entry
-                        demoSelectedId = null
-                        demoReplyKey = null
-                    },
-                    label = { Text(entry.label(strings), fontSize = 12.sp) },
-                )
-            }
-        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = strings.sandboxTapHint,
+            color = palette.textTertiary,
+            fontSize = 11.5.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        LiquidGlassChipRow(
+            items = DemoScene.entries,
+            selected = scene,
+            labelOf = { it.label(strings) },
+            onSelect = { entry ->
+                scene = entry
+                demoExpanded = false
+                demoSelectedId = null
+                demoReplyKey = null
+            },
+        )
     }
 }
 
@@ -981,15 +1042,17 @@ private fun AppsTab(
     var showAppPicker by remember { mutableStateOf(false) }
     var showFavoritesPicker by remember { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .widthIn(max = 820.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(strings.appsTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text(strings.appsSubtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.5.sp)
+        Text(strings.appsTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.appsSubtitle, color = AetherGlassTheme.palette.textSecondary, fontSize = 12.5.sp)
 
         GlassCard(title = strings.allAppsCardTitle) {
             ToggleRow(
@@ -1055,7 +1118,7 @@ private fun AppsTab(
             Text(
                 text = if (settings.favoritePackages.isEmpty()) strings.favoritesEmptyDesc
                 else strings.favoritesSelectedDesc(settings.favoritePackages.size),
-                color = Color.White.copy(alpha = 0.65f),
+                color = AetherGlassTheme.palette.textSecondary,
                 fontSize = 12.5.sp,
             )
             Spacer(Modifier.height(8.dp))
@@ -1068,7 +1131,10 @@ private fun AppsTab(
             }
         }
 
+        GameModeCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
+
         Spacer(Modifier.height(12.dp))
+    }
     }
 
     if (showAppPicker) {
@@ -1116,6 +1182,18 @@ private fun AppearanceTab(
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
+    val palette = AetherGlassTheme.palette
+    val hz by IslandBus.displayRefreshRateHz.collectAsState()
+    val powerSave by IslandBus.powerSaveActive.collectAsState()
+    val perfProfile = remember(settings.renderQualityMode, hz, powerSave) {
+        DevicePerformanceProfile.resolve(
+            mode = settings.renderQualityMode,
+            refreshRateHz = hz,
+            isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
+            isPowerSaveMode = powerSave,
+            sdkInt = Build.VERSION.SDK_INT,
+        )
+    }
     var detectedProfile by remember { mutableStateOf<DeviceCutoutProfile?>(null) }
     LaunchedEffect(Unit) {
         hostView.post {
@@ -1125,68 +1203,63 @@ private fun AppearanceTab(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .widthIn(max = 820.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(strings.appearanceTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.appearanceTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+        ThemeModeCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
+        RenderQualityCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
 
         // 主題風格
         GlassCard(title = strings.themeCardTitle) {
-            IslandThemeStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = settings.themeStyle == style,
-                    onClick = { onUpdateSettings { s -> s.copy(themeStyle = style) } },
-                    label = {
-                        Text("${strings.themeLabel(style)} · ${strings.themeDesc(style)}", fontSize = 12.sp)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IslandThemeStyle.entries.forEach { style ->
+                    LiquidGlassChip(
+                        label = strings.themeLabel(style),
+                        subtitle = strings.themeDesc(style),
+                        selected = settings.themeStyle == style,
+                        fullWidth = true,
+                        onClick = { onUpdateSettings { s -> s.copy(themeStyle = style) } },
+                    )
+                }
             }
         }
 
         // 動畫曲線
         GlassCard(title = strings.animationCardTitle) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AnimationStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = settings.animationStyle == style,
-                        onClick = { onUpdateSettings { s -> s.copy(animationStyle = style) } },
-                        label = { Text(strings.animationLabel(style)) },
-                    )
-                }
-            }
+            LiquidGlassChipRow(
+                items = AnimationStyle.entries,
+                selected = settings.animationStyle,
+                labelOf = strings::animationLabel,
+                onSelect = { style -> onUpdateSettings { s -> s.copy(animationStyle = style) } },
+            )
         }
 
         // 持久顯示模式
         GlassCard(title = strings.persistenceCardTitle) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PersistenceMode.entries.forEach { pm ->
-                    FilterChip(
-                        selected = settings.persistenceMode == pm,
-                        onClick = { onUpdateSettings { s -> s.copy(persistenceMode = pm) } },
-                        label = { Text(strings.persistenceLabel(pm), fontSize = 12.sp) },
-                    )
-                }
-            }
+            LiquidGlassChipRow(
+                items = PersistenceMode.entries,
+                selected = settings.persistenceMode,
+                labelOf = strings::persistenceLabel,
+                onSelect = { pm -> onUpdateSettings { s -> s.copy(persistenceMode = pm) } },
+            )
             if (settings.persistenceMode == PersistenceMode.ALWAYS_SHOW_PILL) {
                 Spacer(Modifier.height(10.dp))
-                Text(strings.idleContentLabel, color = Color.White.copy(alpha = 0.72f), fontSize = 12.5.sp)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                ) {
-                    IdleStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = settings.idleStyle == style,
-                            onClick = { onUpdateSettings { s -> s.copy(idleStyle = style) } },
-                            label = { Text(strings.idleStyleLabel(style), fontSize = 12.sp) },
-                        )
-                    }
-                }
+                Text(strings.idleContentLabel, color = palette.textSecondary, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                LiquidGlassChipRow(
+                    items = IdleStyle.entries,
+                    selected = settings.idleStyle,
+                    labelOf = strings::idleStyleLabel,
+                    onSelect = { style -> onUpdateSettings { s -> s.copy(idleStyle = style) } },
+                )
             }
             Spacer(Modifier.height(8.dp))
             Box(
@@ -1194,7 +1267,12 @@ private fun AppearanceTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1A2238))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(palette.previewStageTop, palette.previewStageBottom)
+                        )
+                    )
+                    .border(1.dp, palette.previewStageBorder, RoundedCornerShape(16.dp))
                     .padding(vertical = 12.dp),
             ) {
                 IslandCapsule(
@@ -1207,6 +1285,7 @@ private fun AppearanceTab(
                     nowMillis = System.currentTimeMillis(),
                     quickReplyKey = null,
                     flashlightOn = false,
+                    performanceProfile = perfProfile,
                     onTapPrimary = {},
                     onLongPressPrimary = {},
                     onTapSecondary = {},
@@ -1231,6 +1310,12 @@ private fun AppearanceTab(
                     onOpenSettings = {},
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = strings.idlePreviewHint,
+                color = palette.textTertiary,
+                fontSize = 11.5.sp,
+            )
         }
 
         // 尺寸與挖孔對齊
@@ -1247,12 +1332,13 @@ private fun AppearanceTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
+                        .background(palette.glassSubtleFill)
+                        .border(1.dp, palette.divider, RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
                     Text(
                         text = strings.deviceModelLine(p.displayName, p.formFactor, p.matchedModelProfile),
-                        color = Color.White,
+                        color = AetherGlassTheme.palette.textPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1264,7 +1350,7 @@ private fun AppearanceTab(
                             cutoutWidthDp = p.cutoutWidthDp,
                             cutoutHeightDp = p.cutoutHeightDp,
                         ),
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = AetherGlassTheme.palette.textSecondary,
                         fontSize = 11.5.sp,
                     )
                 }
@@ -1305,16 +1391,15 @@ private fun AppearanceTab(
                 onUpdateSettings { s -> s.copy(scale = it) }
             }
             Spacer(Modifier.height(6.dp))
-            Text(strings.alignmentLabel, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to strings.alignLeft, 1 to strings.alignCenter, 2 to strings.alignRight).forEach { (value, label) ->
-                    FilterChip(
-                        selected = settings.alignment == value,
-                        onClick = { onUpdateSettings { s -> s.copy(alignment = value, hasManualPosition = true) } },
-                        label = { Text(label) },
-                    )
-                }
-            }
+            Text(strings.alignmentLabel, color = AetherGlassTheme.palette.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            Spacer(Modifier.height(6.dp))
+            val alignOptions = listOf(0 to strings.alignLeft, 1 to strings.alignCenter, 2 to strings.alignRight)
+            LiquidGlassChipRow(
+                items = alignOptions.map { it.first },
+                selected = settings.alignment,
+                labelOf = { value -> alignOptions.first { it.first == value }.second },
+                onSelect = { value -> onUpdateSettings { s -> s.copy(alignment = value, hasManualPosition = true) } },
+            )
         }
 
         // 視覺特效開關
@@ -1335,6 +1420,7 @@ private fun AppearanceTab(
 
         Spacer(Modifier.height(12.dp))
     }
+    }
 }
 
 // =========================================================================
@@ -1346,30 +1432,27 @@ private fun BehaviorTab(
     settings: IslandSettings,
     strings: AppStrings,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
+    onApplyImported: (IslandSettings) -> Unit,
 ) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .widthIn(max = 820.dp)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(strings.behaviorTitle, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(strings.behaviorTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
         // 語言切換（跟隨系統 / 繁體中文 / English）
         GlassCard(title = strings.languageCardTitle) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                AppLanguage.entries.forEach { lang ->
-                    FilterChip(
-                        selected = settings.language == lang,
-                        onClick = { onUpdateSettings { s -> s.copy(language = lang) } },
-                        label = { Text(strings.languageOptionLabel(lang)) },
-                    )
-                }
-            }
+            LiquidGlassChipRow(
+                items = AppLanguage.entries,
+                selected = settings.language,
+                labelOf = strings::languageOptionLabel,
+                onSelect = { lang -> onUpdateSettings { s -> s.copy(language = lang) } },
+            )
         }
 
         GlassCard(title = strings.gesturesCardTitle) {
@@ -1439,18 +1522,21 @@ private fun BehaviorTab(
             }
         }
 
+        BackupCard(strings = strings, onApplyImported = onApplyImported)
+
         UpdateSection(strings = strings)
 
         GlassCard(title = strings.aboutCardTitle) {
             Text(
                 "Aether Dynamic v${BuildConfig.VERSION_NAME}\n${strings.aboutBody}",
-                color = Color.White.copy(alpha = 0.72f),
+                color = AetherGlassTheme.palette.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
             )
         }
 
         Spacer(Modifier.height(12.dp))
+    }
     }
 }
 
@@ -1463,25 +1549,7 @@ private fun GlassCard(
     title: String? = null,
     content: @Composable () -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = AetherNavyCard.copy(alpha = 0.92f)),
-        border = BorderStroke(1.dp, OledCardBorder),
-        shape = RoundedCornerShape(22.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            if (!title.isNullOrBlank()) {
-                Text(
-                    text = title,
-                    color = AetherCyan,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            content()
-        }
-    }
+    LiquidGlassCard(title = title) { content() }
 }
 
 @Composable
@@ -1492,32 +1560,14 @@ private fun PermissionChecklistRow(
     strings: AppStrings,
     onClick: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    ) {
-        Icon(
-            imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (granted) AetherGreen else Color.White.copy(alpha = 0.35f),
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = Color.White.copy(alpha = 0.58f), fontSize = 11.5.sp)
-        }
-        OutlinedButton(
-            onClick = onClick,
-            enabled = !granted,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, if (granted) AetherGreen.copy(alpha = 0.3f) else OledCardBorder),
-        ) {
-            Text(if (granted) strings.permEnabled else strings.permSetup, fontSize = 12.sp)
-        }
-    }
+    LiquidGlassPermissionRow(
+        title = title,
+        description = description,
+        granted = granted,
+        enabledLabel = strings.permEnabled,
+        setupLabel = strings.permSetup,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1527,26 +1577,7 @@ private fun ToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(description, color = Color.White.copy(alpha = 0.56f), fontSize = 11.5.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = AetherGreen,
-            ),
-        )
-    }
+    LiquidGlassToggleRow(title, description, checked, onCheckedChange = onCheckedChange)
 }
 
 @Composable
@@ -1557,23 +1588,7 @@ private fun LabeledSlider(
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Text(valueLabel, color = AetherBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = AetherBlue,
-                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
-            ),
-        )
-    }
+    LiquidGlassSlider(title, valueLabel, value, range, onValueChange)
 }
 
 @Composable
@@ -1585,7 +1600,7 @@ private fun UpdateSection(strings: AppStrings) {
     var busy by remember { mutableStateOf(false) }
 
     GlassCard(title = strings.updateCardTitle) {
-        Text(status, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+        Text(status, color = AetherGlassTheme.palette.textSecondary, fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
@@ -1643,7 +1658,7 @@ private fun UpdateSection(strings: AppStrings) {
         Spacer(Modifier.height(6.dp))
         Text(
             strings.updateSecurityNote,
-            color = Color.White.copy(alpha = 0.55f),
+            color = AetherGlassTheme.palette.textSecondary,
             fontSize = 11.sp,
         )
     }
