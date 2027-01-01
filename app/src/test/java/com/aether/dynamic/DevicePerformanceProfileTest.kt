@@ -49,4 +49,20 @@ class DevicePerformanceProfileTest {
         assertTrue(r(sdk = 31).allowBlur)
         assertFalse(r(sdk = 29).allowBlur)
     }
+
+    @Test fun reduceMotionDisablesContinuousMotionAndResetsStiffness() {
+        val prof = DevicePerformanceProfile.resolve(
+            mode = RenderQualityMode.HIGH,
+            refreshRateHz = 120f,
+            isLowRamDevice = false,
+            isPowerSaveMode = false,
+            sdkInt = 35,
+            isReduceMotion = true,
+        )
+        assertTrue(prof.isReduceMotion)
+        assertFalse(prof.allowAuraAnimation)
+        assertFalse(prof.allowGlowPulse)
+        assertFalse(prof.allowWaveformMotion)
+        assertEquals(1.0f, prof.springStiffnessScale, 0.0001f)
+    }
 }
