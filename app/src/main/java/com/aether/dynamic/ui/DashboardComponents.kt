@@ -1,7 +1,11 @@
 package com.aether.dynamic.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,11 +26,16 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -295,45 +304,88 @@ private fun QuickActionTile(
     accent: Color? = null,
 ) {
     val palette = AetherGlassTheme.palette
+    val motion = AetherGlassTheme.motion
     val resolvedAccent = accent ?: palette.accent
-    LiquidGlassSurface(
-        modifier = modifier,
-        shape = AetherShapes.button,
-        cornerRadiusDp = 16.dp,
-        accentTint = if (active) resolvedAccent else null,
-        onClick = onClick,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (active) resolvedAccent.copy(alpha = if (palette.isDark) 0.14f else 0.10f) else Color.Transparent)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = if (active) resolvedAccent else palette.textSecondary,
-                modifier = Modifier.size(20.dp),
+    val interaction = remember { MutableInteractionSource() }
+    val scale = if (!motion.reduceMotion) {
+        val pressed by interaction.collectIsPressedAsState()
+        val pressFraction by animateFloatAsState(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = motion.pressSpring(),
+            label = "quickActionPress",
+        )
+        1f - 0.03f * pressFraction
+    } else {
+        1f
+    }
+    val shape = AetherShapes.button
+    val fillBrush = if (active) {
+        Brush.verticalGradient(
+            colors = listOf(
+                resolvedAccent.copy(alpha = if (palette.isDark) 0.22f else 0.14f),
+                resolvedAccent.copy(alpha = if (palette.isDark) 0.12f else 0.08f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                palette.glassElevatedFill.copy(alpha = if (palette.isDark) 0.14f else 0.72f),
+                palette.glassSubtleFill,
+            ),
+        )
+    }
+    val borderColor = if (active) {
+        resolvedAccent.copy(alpha = if (palette.isDark) 0.45f else 0.38f)
+    } else {
+        palette.divider
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .then(
+                if (scale < 0.999f) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else {
+                    Modifier
+                },
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = palette.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    color = if (active) resolvedAccent else palette.textSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            .clip(shape)
+            .background(fillBrush)
+            .border(width = 0.85.dp, color = borderColor, shape = shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = if (active) resolvedAccent else palette.textSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = if (active) resolvedAccent else palette.textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

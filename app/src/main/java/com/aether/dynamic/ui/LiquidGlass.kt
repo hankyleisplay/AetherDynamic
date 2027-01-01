@@ -285,10 +285,16 @@ fun LiquidGlassButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .defaultMinSize(minHeight = minHeight)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .then(
+                if (scale < 0.999f) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (variant == LiquidGlassButtonVariant.PRIMARY && enabled) {
                     Modifier.shadow(
@@ -299,7 +305,7 @@ fun LiquidGlassButton(
                     )
                 } else {
                     Modifier
-                }
+                },
             )
             .clip(shape)
             .background(fillBrush)
@@ -311,7 +317,7 @@ fun LiquidGlassButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .alpha(if (enabled) 1f else 0.72f)
+            .then(if (enabled) Modifier else Modifier.alpha(0.72f))
             .drawBehind {
                 if (enabled) {
                     drawRect(
@@ -684,10 +690,16 @@ fun <T> LiquidGlassBottomBar(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 50.dp)
-                            .graphicsLayer {
-                                scaleX = pressScale
-                                scaleY = pressScale
-                            }
+                            .then(
+                                if (pressScale < 0.999f) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = pressScale
+                                        scaleY = pressScale
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .clip(RoundedCornerShape(24.dp))
                             .background(bg)
                             .clickable(
@@ -795,10 +807,16 @@ fun <T> LiquidGlassNavRail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .graphicsLayer {
-                            scaleX = pressScale
-                            scaleY = pressScale
-                        }
+                        .then(
+                            if (pressScale < 0.999f) {
+                                Modifier.graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .clip(RoundedCornerShape(18.dp))
                         .background(bg)
                         .clickable(
@@ -862,10 +880,16 @@ fun LiquidGlassChip(
     Column(
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .then(
+                if (pressScale < 0.999f) {
+                    Modifier.graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(bg)
             .border(width = 0.95.dp, color = borderColor, shape = shape)

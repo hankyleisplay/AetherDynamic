@@ -154,14 +154,24 @@ fun LiquidGlassSurface(
     val lightShift = LocalGlassLightShift.current
     val density = LocalDensity.current
 
-    val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
-    val isPressed by resolvedInteraction.collectIsPressedAsState()
-    val pressFraction by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null && enabled) 1f else 0f,
-        animationSpec = motion.pressSpring(),
-        label = "glassPress",
-    )
-    val pressScale = if (motion.reduceMotion || onClick == null) 1f else (1f - 0.028f * pressFraction)
+    val animatePress = onClick != null && !motion.reduceMotion
+    val resolvedInteraction = if (onClick != null) {
+        interactionSource ?: remember { MutableInteractionSource() }
+    } else {
+        null
+    }
+    val pressFraction = if (animatePress && resolvedInteraction != null) {
+        val isPressed by resolvedInteraction.collectIsPressedAsState()
+        val animated by animateFloatAsState(
+            targetValue = if (isPressed && enabled) 1f else 0f,
+            animationSpec = motion.pressSpring(),
+            label = "glassPress",
+        )
+        animated
+    } else {
+        0f
+    }
+    val pressScale = if (animatePress) (1f - 0.028f * pressFraction) else 1f
 
     val resolvedTint = accentTint ?: palette.accent
     val shadowElev = if (elevated) AetherElevation.floating else AetherElevation.card
@@ -190,12 +200,27 @@ fun LiquidGlassSurface(
         }
     }
 
+    val useRichLayers = blurEffect != null || runtimeShader != null
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (accentTint != null) accentTint.copy(alpha = if (palette.isDark) 0.45f else 0.38f)
+            else palette.glassBorderTop,
+            palette.glassBorderBottom,
+        ),
+    )
+
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .then(
+                if (pressFraction > 0.001f) {
+                    Modifier.graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .shadow(
                 elevation = if (palette.isDark) shadowElev else shadowElev * 0.85f,
                 shape = shape,
@@ -208,7 +233,40 @@ fun LiquidGlassSurface(
             )
             .clip(shape)
             .then(
-                if (onClick != null) {
+                if (!useRichLayers) {
+                    // Flattened FROSTED_STATIC fast path: single node with zero extra matchParentSize children
+                    Modifier
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(palette.glassFillTop, palette.glassFillBottom),
+                            ),
+                        )
+                        .border(
+                            width = if (elevated) 1.15.dp else 0.9.dp,
+                            brush = borderBrush,
+                            shape = shape,
+                        )
+                        .drawBehind {
+                            val glazeH = (size.height * 0.36f).coerceAtMost(96.dp.toPx())
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        palette.glassSpecularTop.copy(
+                                            alpha = (palette.glassSpecularTop.alpha * (1f + pressFraction * 0.3f)).coerceAtMost(1f),
+                                        ),
+                                        Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = glazeH,
+                                ),
+                            )
+                        }
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (onClick != null && resolvedInteraction != null) {
                     Modifier.clickable(
                         interactionSource = resolvedInteraction,
                         indication = null,
@@ -217,121 +275,115 @@ fun LiquidGlassSurface(
                     )
                 } else {
                     Modifier
-                }
+                },
             ),
     ) {
-        // Layer 1: Internal optical refraction blur bed (never captures outside apps)
-        if (blurEffect != null) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { renderEffect = blurEffect }
-                    .drawBehind {
-                        val w = size.width
-                        val h = size.height
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(palette.glassFillTop, palette.glassFillBottom),
-                            ),
-                        )
-                        val shiftX = kotlin.math.sin(lightShift.toDouble()).toFloat() * 0.14f
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    resolvedTint.copy(alpha = if (palette.isDark) 0.18f else 0.11f),
-                                    Color.Transparent,
+        if (useRichLayers) {
+            // Layer 1: Internal optical refraction blur bed (never captures outside apps)
+            if (blurEffect != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { renderEffect = blurEffect }
+                        .drawBehind {
+                            val w = size.width
+                            val h = size.height
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    listOf(palette.glassFillTop, palette.glassFillBottom),
                                 ),
-                                center = Offset(w * (0.20f + shiftX), h * 0.14f),
-                                radius = w.coerceAtLeast(h) * 0.85f,
-                            ),
-                        )
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.22f else 0.20f),
-                                    Color.Transparent,
-                                ),
-                                center = Offset(w * (0.86f - shiftX), h * 0.88f),
-                                radius = w.coerceAtLeast(h) * 0.72f,
-                            ),
-                        )
-                    },
-            )
-        } else {
-            // Static translucent frosted fallback (API 29-30 / Balanced / Eco / Reduce Motion)
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(palette.glassFillTop, palette.glassFillBottom),
-                        ),
-                    ),
-            )
-        }
-
-        // Layer 2: AGSL RuntimeShader optical bevel & specular refraction (API 33+ High)
-        if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawWithCache {
-                        val brush = LiquidGlassShaderApi33.updateAndBrush(
-                            shader = runtimeShader,
-                            width = size.width,
-                            height = size.height,
-                            radiusPx = cornerRadiusPx,
-                            lightShift = lightShift,
-                            pressFraction = pressFraction,
-                            isDark = palette.isDark,
-                            tint = resolvedTint,
-                        )
-                        onDrawBehind {
-                            if (brush != null) {
-                                drawRect(brush = brush)
-                            }
-                        }
-                    },
-            )
-        } else {
-            // Crisp specular glaze fallback when AGSL shader is unavailable
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        val glazeH = (size.height * 0.36f).coerceAtMost(96.dp.toPx())
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    palette.glassSpecularTop.copy(
-                                        alpha = (palette.glassSpecularTop.alpha * (1f + pressFraction * 0.3f)).coerceAtMost(1f),
+                            )
+                            val shiftX = kotlin.math.sin(lightShift.toDouble()).toFloat() * 0.14f
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        resolvedTint.copy(alpha = if (palette.isDark) 0.18f else 0.11f),
+                                        Color.Transparent,
                                     ),
-                                    Color.Transparent,
+                                    center = Offset(w * (0.20f + shiftX), h * 0.14f),
+                                    radius = w.coerceAtLeast(h) * 0.85f,
                                 ),
-                                startY = 0f,
-                                endY = glazeH,
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        palette.ambientOrbSecondary.copy(alpha = if (palette.isDark) 0.22f else 0.20f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(w * (0.86f - shiftX), h * 0.88f),
+                                    radius = w.coerceAtLeast(h) * 0.72f,
+                                ),
+                            )
+                        },
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(palette.glassFillTop, palette.glassFillBottom),
                             ),
-                        )
-                    },
+                        ),
+                )
+            }
+
+            // Layer 2: AGSL RuntimeShader optical bevel & specular refraction (API 33+ High)
+            if (runtimeShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawWithCache {
+                            val brush = LiquidGlassShaderApi33.updateAndBrush(
+                                shader = runtimeShader,
+                                width = size.width,
+                                height = size.height,
+                                radiusPx = cornerRadiusPx,
+                                lightShift = lightShift,
+                                pressFraction = pressFraction,
+                                isDark = palette.isDark,
+                                tint = resolvedTint,
+                            )
+                            onDrawBehind {
+                                if (brush != null) {
+                                    drawRect(brush = brush)
+                                }
+                            }
+                        },
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val glazeH = (size.height * 0.36f).coerceAtMost(96.dp.toPx())
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        palette.glassSpecularTop.copy(
+                                            alpha = (palette.glassSpecularTop.alpha * (1f + pressFraction * 0.3f)).coerceAtMost(1f),
+                                        ),
+                                        Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = glazeH,
+                                ),
+                            )
+                        },
+                )
+            }
+
+            // Layer 3: Precision hairline optical rim border
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(
+                        width = if (elevated) 1.15.dp else 0.9.dp,
+                        brush = borderBrush,
+                        shape = shape,
+                    ),
             )
         }
-
-        // Layer 3: Precision hairline optical rim border
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .border(
-                    width = if (elevated) 1.15.dp else 0.9.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            if (accentTint != null) accentTint.copy(alpha = if (palette.isDark) 0.45f else 0.38f)
-                            else palette.glassBorderTop,
-                            palette.glassBorderBottom,
-                        ),
-                    ),
-                    shape = shape,
-                ),
-        )
 
         content()
     }

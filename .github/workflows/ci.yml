@@ -175,11 +175,16 @@ jobs:
           done
           [ "$BOOT_DONE" = "1" ] || { echo "Emulator boot timeout" >&2; exit 1; }
           sleep 5
+          check_emu() {
+            kill -0 "$EMU_PID" 2>/dev/null || { echo "ERROR: emulator process ($EMU_PID) exited unexpectedly" >&2; exit 1; }
+          }
+
           dump_ui() {
             local remote_path="$1"
             local local_path="$2"
             local attempt
             for attempt in 1 2 3 4; do
+              check_emu
               rm -f "$local_path"
               if [ "$attempt" -le 2 ]; then
                 if timeout 25 adb shell uiautomator dump "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
@@ -201,9 +206,11 @@ jobs:
           adb shell wm dismiss-keyguard || true
           adb install -r "$APK_FILE"
           adb logcat -c
+          check_emu
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
           sleep 6
-          adb logcat -d > smoke-artifacts/emulator-logcat.txt || true
+          check_emu
+          timeout 20 adb logcat -d > smoke-artifacts/emulator-logcat.txt || true
           dump_ui /sdcard/window_dump.xml smoke-artifacts/emulator-window-dump.xml
           APP_PID="$(adb shell pidof com.aether.dynamic | tr -d '\r' || true)"
           [ -n "$APP_PID" ] || { echo "App not running" >&2; exit 1; }
@@ -213,6 +220,7 @@ jobs:
 
           # Tap-to-start smoke test: grant overlay permission, tap Start Dynamic Island / 啟動動態島, verify no crash and IslandService running
           adb shell appops set com.aether.dynamic SYSTEM_ALERT_WINDOW allow
+          check_emu
           adb shell am start -W -S -n com.aether.dynamic/.MainActivity
           sleep 4
           dump_ui /sdcard/window_dump_start.xml smoke-artifacts/emulator-window-dump-start.xml
@@ -233,7 +241,8 @@ jobs:
           adb logcat -c
           adb shell input tap $COORDS
           sleep 5
-          adb logcat -d > smoke-artifacts/emulator-start-logcat.txt || true
+          check_emu
+          timeout 20 adb logcat -d > smoke-artifacts/emulator-start-logcat.txt || true
           if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-start-logcat.txt; then
             echo "FATAL EXCEPTION detected after tapping start:" >&2
             grep -A 25 "FATAL EXCEPTION" smoke-artifacts/emulator-start-logcat.txt >&2 || true
@@ -265,7 +274,8 @@ jobs:
           adb logcat -c
           adb shell input tap $STOP_COORDS
           sleep 4
-          adb logcat -d > smoke-artifacts/emulator-stop-logcat.txt || true
+          check_emu
+          timeout 20 adb logcat -d > smoke-artifacts/emulator-stop-logcat.txt || true
           if grep -q "FATAL EXCEPTION" smoke-artifacts/emulator-stop-logcat.txt; then
             echo "FATAL EXCEPTION detected after tapping stop:" >&2
             grep -A 25 "FATAL EXCEPTION" smoke-artifacts/emulator-stop-logcat.txt >&2 || true
