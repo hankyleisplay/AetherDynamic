@@ -125,7 +125,7 @@ data class IslandSettings(
     val touchOutsideToCollapse: Boolean = true,
     val showOnLockscreen: Boolean = true,
     val redactOnLockscreen: Boolean = false,
-    val hideInLandscape: Boolean = true,
+    val hideInLandscape: Boolean = false,
     val hapticFeedback: Boolean = true,
 
     // 外觀、特效與尺寸
@@ -203,7 +203,7 @@ object Prefs {
             touchOutsideToCollapse = p.getBoolean("touchOutsideToCollapse", true),
             showOnLockscreen = p.getBoolean("showOnLockscreen", true),
             redactOnLockscreen = p.getBoolean("redactOnLockscreen", false),
-            hideInLandscape = p.getBoolean("hideInLandscape", true),
+            hideInLandscape = p.getBoolean("hideInLandscape", false),
             hapticFeedback = p.getBoolean("hapticFeedback", true),
             themeStyle = enumValueOrDefault(migratedTheme, IslandThemeStyle.OBSIDIAN_OLED),
             animationStyle = enumValueOrDefault(migratedAnim, AnimationStyle.FLUID_SPRING),
@@ -502,6 +502,9 @@ object IslandBus {
     private val _isLandscape = MutableStateFlow(false)
     val isLandscape: StateFlow<Boolean> = _isLandscape.asStateFlow()
 
+    private val _displayGeometry = MutableStateFlow(OverlayDisplayGeometry())
+    val displayGeometry: StateFlow<OverlayDisplayGeometry> = _displayGeometry.asStateFlow()
+
     private val _manualCollapsedAutoKey = MutableStateFlow<String?>(null)
     val manualCollapsedAutoKey: StateFlow<String?> = _manualCollapsedAutoKey.asStateFlow()
 
@@ -760,6 +763,17 @@ object IslandBus {
             _cutoutWidthDp.value = profile.cutoutWidthDp.coerceAtLeast(0)
             _cutoutPosition.value = profile.cutoutPosition
         }
+    }
+
+    fun updateDisplayGeometry(geometry: OverlayDisplayGeometry) {
+        _displayGeometry.value = geometry
+        _isLandscape.value = geometry.isLandscape
+        if (geometry.statusBarHeightDp > 0) {
+            _statusBarHeightDp.value = geometry.statusBarHeightDp
+        }
+        _cutoutBottomDp.value = geometry.cutoutBottomDp.coerceAtLeast(0)
+        _cutoutWidthDp.value = geometry.cutoutWidthDp.coerceAtLeast(0)
+        _cutoutPosition.value = geometry.cutoutPosition
     }
 
     fun markAutoExpandedCollapsed(key: String?) {

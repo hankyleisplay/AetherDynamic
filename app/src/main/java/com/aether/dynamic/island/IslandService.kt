@@ -17,6 +17,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
@@ -28,6 +29,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.Display
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -82,6 +84,23 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private var overlayController: IslandOverlayController? = null
     private var mediaWatcher: MediaWatcher? = null
     private var receiversRegistered = false
+    private var displayListenerRegistered = false
+
+    private val postRotationSettleRunnable = Runnable {
+        refreshDeviceMetrics()
+        overlayController?.onDisplayOrConfigChanged("service_settle")
+        IslandAccessibilityService.notifyDisplayChanged("service_settle")
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                handleDisplayOrConfigChanged("service_display_changed")
+            }
+        }
+    }
 
     private var lastPlugged: Boolean? = null
     private var lastBatteryPercent: Int = -1
@@ -145,9 +164,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
 
         val initialSettings = Prefs.load(this)
         IslandBus.updateSettings(initialSettings)
-        IslandBus.setLandscape(
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        )
+        registerDisplayListenerIfNeeded()
         refreshDeviceMetrics()
 
         // Android 8+ 要求 startForegroundService 後必須先呼叫 startForeground 才可 stopSelf
@@ -242,11 +259,43 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         stopSelf()
     }
 
+    private fun registerDisplayListenerIfNeeded() {
+        if (displayListenerRegistered) return
+        val dm = getSystemService(DisplayManager::class.java) ?: return
+        runCatching {
+            dm.registerDisplayListener(displayListener, mainHandler)
+            displayListenerRegistered = true
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        mainHandler.removeCallbacks(postRotationSettleRunnable)
+        if (!displayListenerRegistered) return
+        runCatching {
+            getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        }
+        displayListenerRegistered = false
+    }
+
+    private fun handleDisplayOrConfigChanged(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { handleDisplayOrConfigChanged(reason) }
+            return
+        }
+        refreshDeviceMetrics()
+        overlayController?.onDisplayOrConfigChanged(reason)
+        if (IslandBus.accessibilityActive.value) {
+            IslandAccessibilityService.notifyDisplayChanged(reason)
+        }
+        mainHandler.removeCallbacks(postRotationSettleRunnable)
+        mainHandler.postDelayed(postRotationSettleRunnable, 150L)
+    }
+
     private fun refreshDeviceMetrics() {
         runCatching {
             Prefs.restoreDeviceMetrics(this)
-            val profile = DeviceCutoutDetector.detect(this)
-            IslandBus.updateDeviceMetrics(profile, fromActivityWindow = false)
+            val geometry = IslandOverlayController.readLiveDisplayGeometry(this)
+            IslandBus.updateDisplayGeometry(geometry)
         }
         refreshPerformanceMetrics()
     }
@@ -260,15 +309,14 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        IslandBus.setLandscape(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
-        refreshDeviceMetrics()
-        overlayController?.updateLayout()
+        handleDisplayOrConfigChanged("service_config_changed")
     }
 
     override fun onDestroy() {
         if (serviceInstanceRef?.get() === this) {
             serviceInstanceRef = null
         }
+        unregisterDisplayListener()
         IslandBus.setServiceRunning(false)
         if (!IslandBus.settings.value.enabled || !IslandBus.accessibilityActive.value) {
             IslandBus.clearSensitiveOnStop()

@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.lifecycle.Lifecycle
@@ -52,6 +54,22 @@ class IslandAccessibilityService :
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var settingsJob: Job? = null
     private var overlayController: IslandOverlayController? = null
+    private var displayListenerRegistered = false
+
+    private val postRotationSettleRunnable = Runnable {
+        refreshDeviceMetrics()
+        overlayController?.onDisplayOrConfigChanged("a11y_settle")
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                handleDisplayOrConfigChanged("a11y_display_changed")
+            }
+        }
+    }
 
     private val gameCategoryCache = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
@@ -68,6 +86,7 @@ class IslandAccessibilityService :
     override fun onServiceConnected() {
         super.onServiceConnected()
         instanceRef = WeakReference(this)
+        registerDisplayListenerIfNeeded()
         refreshDeviceMetrics()
         val loaded = Prefs.load(this)
         IslandBus.updateSettings(loaded)
@@ -89,12 +108,44 @@ class IslandAccessibilityService :
         syncOverlayInternal(loaded)
     }
 
+    private fun registerDisplayListenerIfNeeded() {
+        if (displayListenerRegistered) return
+        val dm = getSystemService(DisplayManager::class.java) ?: return
+        runCatching {
+            dm.registerDisplayListener(displayListener, mainHandler)
+            displayListenerRegistered = true
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        mainHandler.removeCallbacks(postRotationSettleRunnable)
+        if (!displayListenerRegistered) return
+        runCatching {
+            getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener)
+        }
+        displayListenerRegistered = false
+    }
+
     private fun refreshDeviceMetrics() {
         runCatching {
             Prefs.restoreDeviceMetrics(this)
-            val profile = DeviceCutoutDetector.detect(this)
-            IslandBus.updateDeviceMetrics(profile, fromActivityWindow = false)
+            val geometry = IslandOverlayController.readLiveDisplayGeometry(this)
+            IslandBus.updateDisplayGeometry(geometry)
+            IslandBus.setDisplayRefreshRateHz(DevicePerformanceProfile.readRefreshRateHz(this))
+            IslandBus.setPowerSaveActive(DevicePerformanceProfile.isPowerSave(this))
         }
+    }
+
+    private fun handleDisplayOrConfigChanged(reason: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { handleDisplayOrConfigChanged(reason) }
+            return
+        }
+        refreshDeviceMetrics()
+        overlayController?.onDisplayOrConfigChanged(reason)
+        mainHandler.removeCallbacks(postRotationSettleRunnable)
+        // One-shot settle check for delayed cutout/insets updates after rotation on One UI tablets
+        mainHandler.postDelayed(postRotationSettleRunnable, ROTATION_SETTLE_DELAY_MS)
     }
 
     private fun syncOverlayInternal(settings: IslandSettings = IslandBus.settings.value) {
@@ -107,9 +158,10 @@ class IslandAccessibilityService :
             IslandService.onAccessibilityChanged()
             return
         }
+        refreshDeviceMetrics()
         if (overlayController != null) {
             IslandBus.setAccessibilityActive(true)
-            overlayController?.updateLayout()
+            overlayController?.onDisplayOrConfigChanged("a11y_sync")
             return
         }
         val controller = IslandOverlayController(
@@ -134,6 +186,7 @@ class IslandAccessibilityService :
     }
 
     private fun detachOverlay() {
+        mainHandler.removeCallbacks(postRotationSettleRunnable)
         IslandBus.setAccessibilityActive(false)
         overlayController?.detach()
         overlayController = null
@@ -171,12 +224,11 @@ class IslandAccessibilityService :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        IslandBus.setLandscape(newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
-        refreshDeviceMetrics()
-        overlayController?.updateLayout()
+        handleDisplayOrConfigChanged("a11y_config_changed")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        unregisterDisplayListener()
         detachOverlay()
         IslandService.onAccessibilityChanged()
         return super.onUnbind(intent)
@@ -186,6 +238,7 @@ class IslandAccessibilityService :
         if (instanceRef?.get() === this) {
             instanceRef = null
         }
+        unregisterDisplayListener()
         settingsJob?.cancel()
         scope.cancel()
         detachOverlay()
@@ -198,10 +251,16 @@ class IslandAccessibilityService :
     }
 
     companion object {
+        private const val ROTATION_SETTLE_DELAY_MS = 150L
+
         @Volatile
         private var instanceRef: WeakReference<IslandAccessibilityService>? = null
 
         fun isConnected(): Boolean = instanceRef?.get() != null
+
+        fun notifyDisplayChanged(reason: String) {
+            instanceRef?.get()?.handleDisplayOrConfigChanged(reason)
+        }
 
         fun syncOverlay() {
             val service = instanceRef?.get()
