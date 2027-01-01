@@ -157,4 +157,113 @@ class OverlayRotationCoordinatorTest {
         assertTrue(reply.quickReplyOpen)
         assertFalse(reply.proxyActive)
     }
+
+    @Test fun upgradeMigrationDisablesLegacyStoredHideInLandscapeOnce() {
+        assertEquals(2, OverlayRotationCoordinator.PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN)
+        assertFalse(OverlayRotationCoordinator.migrateHideInLandscape(storedSchemaVersion = 1, storedHideInLandscape = true))
+        assertFalse(OverlayRotationCoordinator.migrateHideInLandscape(storedSchemaVersion = 1, storedHideInLandscape = false))
+        assertFalse(OverlayRotationCoordinator.migrateHideInLandscape(storedSchemaVersion = 0, storedHideInLandscape = true))
+        assertTrue(OverlayRotationCoordinator.migrateHideInLandscape(storedSchemaVersion = 2, storedHideInLandscape = true))
+        assertFalse(OverlayRotationCoordinator.migrateHideInLandscape(storedSchemaVersion = 2, storedHideInLandscape = false))
+    }
+
+    @Test fun bothLandscapeOrientationsKeepOverlayAndTouchProxyActiveByDefault() {
+        val settings = IslandSettings(enabled = true, hideInLandscape = false, twoPopupsEnabled = true)
+        val rotations = listOf(
+            OverlayDisplayGeometry(widthPx = 1200, heightPx = 1920, density = 1.5f, rotation = Surface.ROTATION_0, isLandscape = false),
+            OverlayDisplayGeometry(widthPx = 1920, heightPx = 1200, density = 1.5f, rotation = Surface.ROTATION_90, isLandscape = true),
+            OverlayDisplayGeometry(widthPx = 1920, heightPx = 1200, density = 1.5f, rotation = Surface.ROTATION_270, isLandscape = true),
+            OverlayDisplayGeometry(widthPx = 1200, heightPx = 1920, density = 1.5f, rotation = Surface.ROTATION_0, isLandscape = false),
+        )
+        val visualSigs = mutableListOf<String>()
+        val proxySigs = mutableListOf<String>()
+        for (geom in rotations) {
+            val state = OverlayRotationCoordinator.evaluateSync(
+                baseInput(settings = settings, isLandscape = geom.isLandscape, media = music, event = charging),
+                hostVisible = true,
+            )
+            assertTrue("Expected visible at rotation ${geom.rotation}", state.effectiveVisible)
+            assertTrue("Expected proxy active at rotation ${geom.rotation}", state.proxyActive)
+            assertFalse(state.effectiveExpanded)
+            visualSigs += OverlayRotationCoordinator.buildVisualSignature(-1, 600, 0, 0, 49, 100, state.effectiveVisible, geom)
+            proxySigs += OverlayRotationCoordinator.buildProxySignature(240, 64, 0, 6, 49, 100, state.proxyActive, state.effectiveExpanded, geom)
+        }
+        assertNotEquals(visualSigs[0], visualSigs[1])
+        assertNotEquals(visualSigs[1], visualSigs[2])
+        assertNotEquals(proxySigs[1], proxySigs[2])
+        assertEquals(visualSigs[0], visualSigs[3])
+    }
+
+    @Test fun twentyFiveRotationsWithLandscapeVisiblePreserveCollapsedExpandedMusicAndDualState() {
+        val settings = IslandSettings(enabled = true, hideInLandscape = false, twoPopupsEnabled = true)
+        repeat(26) { step ->
+            val rot = when (step % 3) {
+                0 -> Surface.ROTATION_0
+                1 -> Surface.ROTATION_90
+                else -> Surface.ROTATION_270
+            }
+            val landscape = rot != Surface.ROTATION_0
+            val expanded = step % 2 == 0
+            val sync = OverlayRotationCoordinator.evaluateSync(
+                baseInput(
+                    settings = settings,
+                    isLandscape = landscape,
+                    expanded = expanded,
+                    media = music,
+                    event = charging,
+                    timer = activeTimer,
+                ),
+                hostVisible = true,
+            )
+            assertTrue("Overlay must remain visible on step $step (rot=$rot)", sync.effectiveVisible)
+            assertEquals(expanded, sync.effectiveExpanded)
+            assertEquals(!expanded, sync.proxyActive)
+            assertTrue(sync.snapshot.displayState.allItems.size >= 2)
+        }
+    }
+
+    @Test fun gameModeRemainsIndependentFromLandscapeOrientation() {
+        val settings = IslandSettings(
+            enabled = true,
+            hideInLandscape = false,
+            gameModeEnabled = true,
+            gameModeAction = GameModeAction.HIDE,
+        )
+        val landscapeNoGame = OverlayRotationCoordinator.evaluateSync(
+            baseInput(settings = settings, isLandscape = true, gameActive = false),
+            hostVisible = true,
+        )
+        assertTrue("Landscape alone must never trigger Game Mode", landscapeNoGame.effectiveVisible)
+
+        val portraitWithGame = OverlayRotationCoordinator.evaluateSync(
+            baseInput(settings = settings, isLandscape = false, gameActive = true),
+            hostVisible = true,
+        )
+        assertFalse("Active game must still trigger Game Mode in portrait", portraitWithGame.effectiveVisible)
+
+        val landscapeWithGame = OverlayRotationCoordinator.evaluateSync(
+            baseInput(settings = settings, isLandscape = true, gameActive = true),
+            hostVisible = true,
+        )
+        assertFalse(landscapeWithGame.effectiveVisible)
+    }
+
+    @Test fun horizontalOffsetClampingAndExpandedTopClearanceRespectViewportBounds() {
+        // Extreme portrait offset clamped inside narrow split-screen window
+        assertEquals(36, OverlayRotationCoordinator.clampHorizontalOffsetDp(120, screenWidthDp = 320, capsuleWidthDp = 224))
+        assertEquals(-36, OverlayRotationCoordinator.clampHorizontalOffsetDp(-120, screenWidthDp = 320, capsuleWidthDp = 224))
+        // Tablet landscape keeps user's offset intact
+        assertEquals(120, OverlayRotationCoordinator.clampHorizontalOffsetDp(120, screenWidthDp = 1280, capsuleWidthDp = 224))
+        assertEquals(-90, OverlayRotationCoordinator.clampHorizontalOffsetDp(-90, screenWidthDp = 1280, capsuleWidthDp = 224))
+
+        // Bezel tablet without cutout gets >= 12dp top clearance when expanded
+        assertEquals(12, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 10, statusBarHeightDp = 28, cutoutBottomDp = 0, expanded = true, fillStatusBarGap = true))
+        assertEquals(12, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 0, statusBarHeightDp = 28, cutoutBottomDp = 0, expanded = true, fillStatusBarGap = true))
+        assertEquals(20, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 20, statusBarHeightDp = 28, cutoutBottomDp = 0, expanded = true, fillStatusBarGap = true))
+        // Phone with top cutout keeps >= maxOf(userTopOffsetDp, 10)
+        assertEquals(10, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 4, statusBarHeightDp = 36, cutoutBottomDp = 34, expanded = true, fillStatusBarGap = true))
+        assertEquals(14, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 14, statusBarHeightDp = 36, cutoutBottomDp = 34, expanded = true, fillStatusBarGap = true))
+        // Collapsed keeps user offset untouched
+        assertEquals(0, OverlayRotationCoordinator.resolveSafeTopOffsetDp(userTopOffsetDp = 0, statusBarHeightDp = 28, cutoutBottomDp = 0, expanded = false, fillStatusBarGap = true))
+    }
 }

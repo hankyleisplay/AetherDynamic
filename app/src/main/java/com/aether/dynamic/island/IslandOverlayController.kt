@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -392,13 +393,20 @@ class IslandOverlayController(
                         }
                     }
 
-                    val horizontalOffsetPx = settings.horizontalOffsetDp * displayGeometry.safeDensity
+                    val clampedHorizontalOffsetDp = OverlayRotationCoordinator.clampHorizontalOffsetDp(
+                        horizontalOffsetDp = settings.horizontalOffsetDp,
+                        screenWidthDp = displayGeometry.widthDp,
+                        capsuleWidthDp = if (effectiveExpanded) 394 else 224,
+                    )
+                    val horizontalOffsetPx = clampedHorizontalOffsetDp * displayGeometry.safeDensity
                     val animatedTopOffset by animateDpAsState(
-                        targetValue = if (effectiveExpanded && settings.fillStatusBarGap) {
-                            maxOf(0, (statusBarHeightDp - 14).coerceAtMost(settings.topOffsetDp)).dp
-                        } else {
-                            settings.topOffsetDp.dp
-                        },
+                        targetValue = OverlayRotationCoordinator.resolveSafeTopOffsetDp(
+                            userTopOffsetDp = settings.topOffsetDp,
+                            statusBarHeightDp = statusBarHeightDp,
+                            cutoutBottomDp = cutoutBottomDp,
+                            expanded = effectiveExpanded,
+                            fillStatusBarGap = settings.fillStatusBarGap,
+                        ).dp,
                         animationSpec = islandMorphSpringSpec(
                             settings.animationStyle,
                             expanding = effectiveExpanded,
@@ -695,14 +703,28 @@ class IslandOverlayController(
      * passes. Re-reads live `WindowMetrics`, re-attaches cleanly once if the OS detached either
      * window, and synchronously recalculates visibility/layout without waiting on Compose frames.
      */
-    fun onDisplayOrConfigChanged(@Suppress("UNUSED_PARAMETER") reason: String) {
+    fun onDisplayOrConfigChanged(reason: String) {
+        val prev = liveGeometry
         liveGeometry = readLiveDisplayGeometry(context)
         IslandBus.updateDisplayGeometry(liveGeometry)
+        if (prev.rotation != liveGeometry.rotation ||
+            prev.widthPx != liveGeometry.widthPx ||
+            prev.heightPx != liveGeometry.heightPx ||
+            prev.isLandscape != liveGeometry.isLandscape
+        ) {
+            Log.d(
+                "AetherOverlay",
+                "displayChanged reason=$reason rot=${liveGeometry.rotation} " +
+                    "size=${liveGeometry.widthPx}x${liveGeometry.heightPx} " +
+                    "land=${liveGeometry.isLandscape} hideInLand=${IslandBus.settings.value.hideInLandscape}",
+            )
+        }
         if (!isAttached || isReattaching) return
 
         val visualAttached = rootContainer?.isAttachedToWindow == true
         val proxyAttached = touchProxyView?.isAttachedToWindow == true
         if (OverlayRotationCoordinator.needsReattach(isAttached, visualAttached, proxyAttached)) {
+            Log.d("AetherOverlay", "reattach reason=$reason visual=$visualAttached proxy=$proxyAttached")
             isReattaching = true
             try {
                 detach()
@@ -800,8 +822,16 @@ class IslandOverlayController(
         if (!isAttached) return
         val geom = liveGeometry
         val visibleNow = isEffectivelyVisible()
+        val visibilityChanged = visibleNow != lastVisualVisible
         val becameVisible = visibleNow && !lastVisualVisible
         lastVisualVisible = visibleNow
+        if (visibilityChanged) {
+            Log.d(
+                "AetherOverlay",
+                "visibility visible=$visibleNow rot=${geom.rotation} land=${geom.isLandscape} " +
+                    "host=$hostVisible content=$contentVisible hideInLand=${settings.hideInLandscape}",
+            )
+        }
         val expandedNow = visibleNow && (currentExpanded || currentQuickReplyOpen)
         val proxyActiveNow = visibleNow && !currentExpanded && !currentQuickReplyOpen
 
@@ -935,11 +965,27 @@ class IslandOverlayController(
                 cutoutPos == CutoutPosition.TOP_NOTCH) &&
             cutoutW > 0
 
+        val baseSpec = CompactWindowMetrics.compute(
+            screenWidthDp = screenWidthDp,
+            tier = currentCompactTier,
+            alignment = settings.alignment,
+            horizontalOffsetDp = 0,
+            hasSecondary = currentHasSecondary,
+            scale = scale,
+            pillHeightDp = settings.pillHeightDp,
+            hasCenterCutout = hasCenterCutout,
+            cutoutWidthDp = cutoutW,
+        )
+        val clampedHorizontalOffsetDp = OverlayRotationCoordinator.clampHorizontalOffsetDp(
+            horizontalOffsetDp = settings.horizontalOffsetDp,
+            screenWidthDp = screenWidthDp,
+            capsuleWidthDp = baseSpec.windowWidthDp,
+        )
         val spec = CompactWindowMetrics.compute(
             screenWidthDp = screenWidthDp,
             tier = currentCompactTier,
             alignment = settings.alignment,
-            horizontalOffsetDp = settings.horizontalOffsetDp,
+            horizontalOffsetDp = clampedHorizontalOffsetDp,
             hasSecondary = currentHasSecondary,
             scale = scale,
             pillHeightDp = settings.pillHeightDp,

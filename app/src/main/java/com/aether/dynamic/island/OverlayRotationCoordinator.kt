@@ -50,6 +50,57 @@ data class OverlaySyncState(
 object OverlayRotationCoordinator {
 
     /**
+     * Preference schema version where `hideInLandscape` became strictly opt-in (default `false`).
+     * Installations upgrading from older builds (`< 2`) migrate a legacy stored `true` value once
+     * so landscape rotation works out of the box while preserving future user toggles.
+     */
+    const val PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN = 2
+
+    fun migrateHideInLandscape(
+        storedSchemaVersion: Int,
+        storedHideInLandscape: Boolean,
+    ): Boolean = if (storedSchemaVersion < PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN) {
+        false
+    } else {
+        storedHideInLandscape
+    }
+
+    /**
+     * Clamps a manual horizontal offset so the capsule stays within the active viewport across
+     * portrait, landscape, and split-screen widths.
+     */
+    fun clampHorizontalOffsetDp(
+        horizontalOffsetDp: Int,
+        screenWidthDp: Int,
+        capsuleWidthDp: Int,
+    ): Int {
+        val safeScreenW = screenWidthDp.coerceAtLeast(320)
+        val safeCapsuleW = capsuleWidthDp.coerceIn(64, safeScreenW)
+        val maxOffset = ((safeScreenW - safeCapsuleW) / 2 - 12).coerceAtLeast(0)
+        return horizontalOffsetDp.coerceIn(-maxOffset, maxOffset)
+    }
+
+    /**
+     * Resolves top clearance (dp) so the Expanded Dynamic Island keeps clean optical breathing
+     * room below the top display edge on bezel tablets and clears display cutouts.
+     */
+    fun resolveSafeTopOffsetDp(
+        userTopOffsetDp: Int,
+        statusBarHeightDp: Int,
+        cutoutBottomDp: Int,
+        expanded: Boolean,
+        fillStatusBarGap: Boolean,
+    ): Int {
+        val safeUser = userTopOffsetDp.coerceAtLeast(0)
+        val safeCutout = cutoutBottomDp.coerceAtLeast(0)
+        if (!expanded) {
+            return safeUser
+        }
+        val minClearance = if (safeCutout > 0) 10 else 12
+        return maxOf(safeUser, minClearance)
+    }
+
+    /**
      * Resolves landscape orientation preferring live pixel bounds over potentially stale
      * service `Configuration` values, falling back to config orientation or surface rotation.
      */
