@@ -21,19 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,10 +58,9 @@ data class InstalledAppEntry(
 )
 
 /**
- * 搜尋式 App 選擇器 Bottom Sheet：
- * 可用於管理「喚醒動態島白名單 / 黑名單」與「待機最愛快捷 App（最多 5 個）」。
+ * 搜尋式 App 選擇器 Liquid Glass 對話框：
+ * 可用於管理「喚醒動態島白名單 / 黑名單」、「遊戲模式清單」與「待機最愛快捷 App（最多 5 個）」。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppPickerSheet(
     title: String,
@@ -79,7 +72,6 @@ fun AppPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var apps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
@@ -120,151 +112,137 @@ fun AppPickerSheet(
     }
 
     val palette = AetherGlassTheme.palette
-    ModalBottomSheet(
+    LiquidGlassDialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.sheetSurface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
-                }
-                if (maxSelection != null) {
-                    Text(
-                        "${selectedPackages.size}/$maxSelection",
-                        color = palette.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = strings.pickerCloseDesc, tint = palette.textPrimary)
-                }
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text(strings.pickerSearchHint) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = showSystem,
-                    onClick = { showSystem = !showSystem },
-                    label = { Text(strings.pickerShowSystem) },
+        title = title,
+        subtitle = subtitle,
+        closeContentDescription = strings.pickerCloseDesc,
+        headerTrailing = if (maxSelection != null) {
+            {
+                LiquidGlassCapsule(
+                    text = "${selectedPackages.size}/$maxSelection",
+                    active = true,
+                    tint = palette.accent,
                 )
-                Spacer(Modifier.weight(1f))
-                if (maxSelection == null) {
-                    TextButton(
-                        onClick = {
-                            onSelectionChanged(selectedPackages + filtered.map { it.packageName })
-                        }
-                    ) { Text(strings.pickerSelectAll) }
-                }
-                TextButton(
-                    onClick = { onSelectionChanged(emptySet()) }
-                ) { Text(strings.pickerClear) }
             }
+        } else {
+            null
+        },
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(strings.pickerSearchHint) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            shape = AetherShapes.chip,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-            if (loading) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                ) {
-                    CircularProgressIndicator(color = palette.accent)
-                }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp),
-                ) {
-                    items(filtered, key = { it.packageName }) { entry ->
-                        val checked = entry.packageName in selectedPackages
-                        val iconBmp = remember(entry.packageName) {
-                            AppIconCache.getOrLoad(context, entry.packageName, 72)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LiquidGlassChip(
+                label = strings.pickerShowSystem,
+                selected = showSystem,
+                onClick = { showSystem = !showSystem },
+            )
+            Spacer(Modifier.weight(1f))
+            if (maxSelection == null) {
+                TextButton(
+                    onClick = {
+                        onSelectionChanged(selectedPackages + filtered.map { it.packageName })
+                    }
+                ) { Text(strings.pickerSelectAll) }
+            }
+            TextButton(
+                onClick = { onSelectionChanged(emptySet()) }
+            ) { Text(strings.pickerClear) }
+        }
+
+        if (loading) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+            ) {
+                CircularProgressIndicator(color = palette.accent)
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp),
+            ) {
+                items(filtered, key = { it.packageName }) { entry ->
+                    val checked = entry.packageName in selectedPackages
+                    val iconBmp = remember(entry.packageName) {
+                        AppIconCache.getOrLoad(context, entry.packageName, 72)
+                    }
+                    val canToggle = checked || maxSelection == null || selectedPackages.size < maxSelection
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (checked) palette.accentSoft else Color.Transparent)
+                            .clickable(enabled = canToggle) {
+                                val next = if (checked) selectedPackages - entry.packageName
+                                else selectedPackages + entry.packageName
+                                onSelectionChanged(next)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        if (iconBmp != null && !iconBmp.isRecycled) {
+                            Image(
+                                painter = BitmapPainter(iconBmp.asImageBitmap()),
+                                contentDescription = entry.label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(9.dp)),
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(palette.glassSubtleFill),
+                            ) {
+                                Icon(Icons.Filled.Apps, contentDescription = null, tint = palette.textPrimary)
+                            }
                         }
-                        val canToggle = checked || maxSelection == null || selectedPackages.size < maxSelection
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (checked) palette.accentSoft else Color.Transparent)
-                                .clickable(enabled = canToggle) {
-                                    val next = if (checked) selectedPackages - entry.packageName
-                                    else selectedPackages + entry.packageName
-                                    onSelectionChanged(next)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                        ) {
-                            if (iconBmp != null && !iconBmp.isRecycled) {
-                                Image(
-                                    painter = BitmapPainter(iconBmp.asImageBitmap()),
-                                    contentDescription = entry.label,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(9.dp)),
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(palette.glassSubtleFill),
-                                ) {
-                                    Icon(Icons.Filled.Apps, contentDescription = null, tint = palette.textPrimary)
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.label,
-                                    color = palette.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = entry.packageName,
-                                    color = palette.textTertiary,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Checkbox(
-                                checked = checked,
-                                enabled = canToggle,
-                                onCheckedChange = { isChecked ->
-                                    val next = if (isChecked) selectedPackages + entry.packageName
-                                    else selectedPackages - entry.packageName
-                                    onSelectionChanged(next)
-                                },
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = entry.label,
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = entry.packageName,
+                                color = palette.textTertiary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Checkbox(
+                            checked = checked,
+                            enabled = canToggle,
+                            onCheckedChange = { isChecked ->
+                                val next = if (isChecked) selectedPackages + entry.packageName
+                                else selectedPackages - entry.packageName
+                                onSelectionChanged(next)
+                            },
+                        )
                     }
                 }
             }

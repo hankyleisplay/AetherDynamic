@@ -3,7 +3,6 @@ package com.aether.dynamic
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.annotation.SuppressLint
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.os.Build
@@ -11,6 +10,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,11 +18,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,13 +41,12 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,11 +64,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -103,13 +105,11 @@ import com.aether.dynamic.ui.AetherDynamicTheme
 import com.aether.dynamic.ui.AppPickerSheet
 import com.aether.dynamic.ui.AppStrings
 import com.aether.dynamic.ui.AetherOrange
-import com.aether.dynamic.ui.AetherRed
 import com.aether.dynamic.ui.MarkdownText
 import com.aether.dynamic.ui.Strings
 import com.aether.dynamic.update.AppUpdater
 import com.aether.dynamic.update.ReleaseInfo
 import com.aether.dynamic.util.Format
-import androidx.core.net.toUri
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.aether.dynamic.ui.BackupCard
 import com.aether.dynamic.ui.GameModeCard
@@ -117,17 +117,26 @@ import com.aether.dynamic.ui.RenderQualityCard
 import com.aether.dynamic.ui.ThemeModeCard
 import com.aether.dynamic.ui.AetherGlassTheme
 import com.aether.dynamic.ui.LiquidGlassCard
-import com.aether.dynamic.ui.LiquidGlassPermissionRow
 import com.aether.dynamic.ui.LiquidGlassToggleRow
 import com.aether.dynamic.ui.LiquidGlassSlider
 import com.aether.dynamic.ui.LiquidGlassBackdrop
 import com.aether.dynamic.ui.LiquidGlassBottomBar
 import com.aether.dynamic.ui.LiquidGlassNavRail
 import com.aether.dynamic.ui.LiquidGlassStatusPill
-import com.aether.dynamic.ui.LiquidGlassHeroControlCard
+import com.aether.dynamic.island.AppThemeMode
+import com.aether.dynamic.ui.AdaptiveLayoutSpec
+import com.aether.dynamic.ui.AetherSpacing
+import com.aether.dynamic.ui.DashboardMasterHeader
+import com.aether.dynamic.ui.DashboardPermissionsSummaryCard
+import com.aether.dynamic.ui.DashboardQuickActionsCard
+import com.aether.dynamic.ui.DashboardStatusSummaryCard
+import com.aether.dynamic.ui.LiquidGlassButton
+import com.aether.dynamic.ui.LiquidGlassButtonVariant
+import com.aether.dynamic.ui.LocalAdaptiveLayout
+import com.aether.dynamic.ui.LocalGlassLightShift
+import com.aether.dynamic.ui.PermissionsScreen
 import com.aether.dynamic.ui.LiquidGlassChip
 import com.aether.dynamic.ui.LiquidGlassChipRow
-import com.aether.dynamic.ui.LiquidGlassInfoBanner
 import com.aether.dynamic.ui.NavTabSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,7 +152,33 @@ class MainActivity : ComponentActivity() {
         IslandBus.updateSettings(Prefs.load(this))
         setContent {
             val themeSettings by IslandBus.settings.collectAsState()
-            AetherDynamicTheme(themeMode = themeSettings.appThemeMode) {
+            val hz by IslandBus.displayRefreshRateHz.collectAsState()
+            val powerSave by IslandBus.powerSaveActive.collectAsState()
+            var reduceMotion by remember { mutableStateOf(DevicePerformanceProfile.readReduceMotion(this@MainActivity)) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val obs = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        reduceMotion = DevicePerformanceProfile.readReduceMotion(this@MainActivity)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            val perfProfile = remember(themeSettings.renderQualityMode, hz, powerSave, reduceMotion) {
+                DevicePerformanceProfile.resolve(
+                    mode = themeSettings.renderQualityMode,
+                    refreshRateHz = hz,
+                    isLowRamDevice = DevicePerformanceProfile.isLowRam(this@MainActivity),
+                    isPowerSaveMode = powerSave,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    isReduceMotion = reduceMotion,
+                )
+            }
+            AetherDynamicTheme(
+                themeMode = themeSettings.appThemeMode,
+                performanceProfile = perfProfile,
+            ) {
                 val dark = AetherGlassTheme.palette.isDark
                 val act = this@MainActivity
                 DisposableEffect(dark) {
@@ -215,7 +250,9 @@ private fun ControlCenterApp() {
     val isCharging by IslandBus.isCharging.collectAsState()
 
     var currentTab by remember { mutableStateOf(ControlTab.HOME) }
+    var showPermissionsScreen by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = showPermissionsScreen) { showPermissionsScreen = false }
 
     LaunchedEffect(Unit) {
         hostView.post {
@@ -295,12 +332,23 @@ private fun ControlCenterApp() {
     val tabSpecs = remember(strings) {
         ControlTab.entries.map { NavTabSpec(it, it.icon, it.label(strings)) }
     }
-    val running = settings.enabled && (serviceRunning || accessibilityActive)
+    val hz by IslandBus.displayRefreshRateHz.collectAsState()
+    val powerSave by IslandBus.powerSaveActive.collectAsState()
+    val reduceMotion = remember(resumeTick) { DevicePerformanceProfile.readReduceMotion(context) }
+    val perfProfile = remember(settings.renderQualityMode, hz, powerSave, reduceMotion) {
+        DevicePerformanceProfile.resolve(
+            mode = settings.renderQualityMode,
+            refreshRateHz = hz,
+            isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
+            isPowerSaveMode = powerSave,
+            sdkInt = Build.VERSION.SDK_INT,
+            isReduceMotion = reduceMotion,
+        )
+    }
 
-    val tabContent: @Composable (Boolean) -> Unit = { isWide ->
+    val tabContent: @Composable () -> Unit = {
         when (currentTab) {
             ControlTab.HOME -> HomeTab(
-                isWide = isWide,
                 settings = settings,
                 strings = strings,
                 serviceRunning = serviceRunning,
@@ -313,7 +361,9 @@ private fun ControlCenterApp() {
                 btGranted = btGranted,
                 batteryPercent = if (battery >= 0) battery else 84,
                 isCharging = isCharging,
+                perfProfile = perfProfile,
                 onUpdateSettings = ::updateSettings,
+                onOpenPermissions = { showPermissionsScreen = true },
                 onStart = {
                     val next = IslandBus.settings.value.copy(enabled = true)
                     Prefs.save(context, next)
@@ -341,6 +391,7 @@ private fun ControlCenterApp() {
                 strings = strings,
                 batteryPercent = if (battery >= 0) battery else 84,
                 isCharging = isCharging,
+                perfProfile = perfProfile,
                 onUpdateSettings = ::updateSettings,
             )
 
@@ -353,40 +404,66 @@ private fun ControlCenterApp() {
         }
     }
 
+    val fontScale = LocalDensity.current.fontScale
     LiquidGlassBackdrop {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 600.dp
-            if (wide) {
-                Row(
-                    Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .padding(start = 10.dp, top = 10.dp, bottom = 10.dp),
-                ) {
-                    LiquidGlassNavRail(
-                        items = tabSpecs,
-                        selected = currentTab,
-                        running = running,
-                        statusLabel = if (running) strings.statusRunning else strings.statusStandby,
-                        onSelect = { currentTab = it },
-                    )
-                    Box(Modifier.weight(1f).fillMaxSize()) { tabContent(true) }
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
+            val layoutSpec = remember(maxWidth, maxHeight, fontScale) {
+                AdaptiveLayoutSpec.resolve(maxWidth.value, maxHeight.value, fontScale)
+            }
+            CompositionLocalProvider(LocalAdaptiveLayout provides layoutSpec) {
+                if (showPermissionsScreen) {
                     Box(
                         Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .statusBarsPadding(),
-                    ) { tabContent(false) }
-                    LiquidGlassBottomBar(
-                        items = tabSpecs,
-                        selected = currentTab,
-                        onSelect = { currentTab = it },
-                        modifier = Modifier.navigationBarsPadding(),
-                    )
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding(),
+                    ) {
+                        PermissionsScreen(
+                            strings = strings,
+                            overlayGranted = overlayGranted,
+                            notificationGranted = notificationGranted,
+                            accessibilityGranted = accessibilityGranted,
+                            batteryIgnored = batteryIgnored,
+                            postNotifGranted = postNotifGranted,
+                            btGranted = btGranted,
+                            onOpenNotificationsSettings = {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            },
+                            onOpenAccessibilitySettings = {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            },
+                            onBack = { showPermissionsScreen = false },
+                        )
+                    }
+                } else if (layoutSpec.navigationChrome == com.aether.dynamic.ui.NavigationChrome.NAV_RAIL) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding(),
+                    ) {
+                        LiquidGlassNavRail(
+                            items = tabSpecs,
+                            selected = currentTab,
+                            onSelect = { currentTab = it },
+                        )
+                        Box(Modifier.weight(1f).fillMaxSize()) { tabContent() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .statusBarsPadding(),
+                        ) { tabContent() }
+                        LiquidGlassBottomBar(
+                            items = tabSpecs,
+                            selected = currentTab,
+                            onSelect = { currentTab = it },
+                            modifier = Modifier.navigationBarsPadding(),
+                        )
+                    }
                 }
             }
         }
@@ -394,13 +471,11 @@ private fun ControlCenterApp() {
 }
 
 // =========================================================================
-// 分頁 1：控制台（主開關 + 即時互動沙盒 + 權限引導 + 快速計時器）
+// 分頁 1：控制台（Dashboard Master Header + 互動預覽 + 快捷 + 摘要 + 權限入口）
 // =========================================================================
 
-@SuppressLint("BatteryLife")
 @Composable
 private fun HomeTab(
-    isWide: Boolean,
     settings: IslandSettings,
     strings: AppStrings,
     serviceRunning: Boolean,
@@ -413,125 +488,58 @@ private fun HomeTab(
     btGranted: Boolean,
     batteryPercent: Int,
     isCharging: Boolean,
+    perfProfile: DevicePerformanceProfile,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
+    onOpenPermissions: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
+    val layout = AetherGlassTheme.layout
     val timer by IslandBus.timer.collectAsState()
+    val media by IslandBus.media.collectAsState()
+    val notifications by IslandBus.notifications.collectAsState()
+    val manualGameActive by IslandBus.manualGameModeActive.collectAsState()
     val running = settings.enabled && (serviceRunning || accessibilityActive)
     val stopEnabled = running || serviceRunning || accessibilityActive || settings.enabled
     val canStart = overlayGranted || accessibilityGranted
 
-    val permissionsCard: @Composable () -> Unit = {
-        // 權限清單
-        GlassCard(title = strings.permissionsTitle) {
-            LiquidGlassInfoBanner(text = strings.accessibilityPrivacyBanner)
-            Spacer(Modifier.height(6.dp))
-            PermissionChecklistRow(
-                title = strings.permOverlayTitle,
-                description = strings.permOverlayDesc,
-                granted = overlayGranted,
-                strings = strings,
-                onClick = {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            "package:${context.packageName}".toUri(),
-                        )
-                    )
-                },
-            )
-            PermissionChecklistRow(
-                title = strings.permNotifAccessTitle,
-                description = strings.permNotifAccessDesc,
-                granted = notificationGranted,
-                strings = strings,
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                },
-            )
-            PermissionChecklistRow(
-                title = strings.permAccessibilityTitle,
-                description = strings.permAccessibilityDesc,
-                granted = accessibilityGranted,
-                strings = strings,
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                },
-            )
-            PermissionChecklistRow(
-                title = strings.permBatteryTitle,
-                description = strings.permBatteryDesc,
-                granted = batteryIgnored,
-                strings = strings,
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                "package:${context.packageName}".toUri(),
-                            )
-                        )
-                    }.onFailure {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
-                },
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                PermissionChecklistRow(
-                    title = strings.permPostNotifTitle,
-                    description = strings.permPostNotifDesc,
-                    granted = postNotifGranted,
-                    strings = strings,
-                    onClick = {
-                        (context as? ComponentActivity)?.let {
-                            ActivityCompat.requestPermissions(
-                                it,
-                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                1001,
-                            )
-                        }
-                    },
-                )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PermissionChecklistRow(
-                    title = strings.permBtTitle,
-                    description = strings.permBtDesc,
-                    granted = btGranted,
-                    strings = strings,
-                    onClick = {
-                        (context as? ComponentActivity)?.let {
-                            ActivityCompat.requestPermissions(
-                                it,
-                                arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
-                                1002,
-                            )
-                        }
-                    },
-                )
-            }
-        }
+    var timerRemainingMs by remember { mutableLongStateOf(0L) }
+    var alignedFeedback by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(timer.endAtMillis, timer.isPaused, timer.pausedRemainingMs) {
+        while (true) {
+            val rem = timer.remainingAt(System.currentTimeMillis())
+            timerRemainingMs = rem
+            if (rem <= 0L || timer.isPaused) break
+            delay(400)
+        }
     }
 
+    val permChecks = buildList {
+        add(overlayGranted)
+        add(notificationGranted)
+        add(accessibilityGranted)
+        add(batteryIgnored)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(postNotifGranted)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(btGranted)
+    }
+    val grantedTotal = permChecks.count { it }
+    val allTotal = permChecks.size
+
+    val scrollState = rememberScrollState()
+    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+
     val quickTimerCard: @Composable () -> Unit = {
-        // 內建倒數計時器
         GlassCard(title = strings.quickTimerTitle) {
-            var remainingText by remember { mutableStateOf("") }
-            LaunchedEffect(timer.endAtMillis, timer.isPaused, timer.pausedRemainingMs, strings.isEnglish) {
-                while (true) {
-                    val rem = timer.remainingAt(System.currentTimeMillis())
-                    remainingText = if (rem > 0L) {
-                        strings.timerRemainingText(Format.durationWithHours(rem), timer.isPaused)
-                    } else ""
-                    if (rem <= 0L || timer.isPaused) break
-                    delay(400)
-                }
-            }
-            if (remainingText.isNotBlank()) {
-                Text(remainingText, color = AetherOrange, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (timerRemainingMs > 0L) {
+                Text(
+                    text = strings.timerRemainingText(Format.durationWithHours(timerRemainingMs), timer.isPaused),
+                    color = AetherOrange,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.5.sp,
+                )
                 Spacer(Modifier.height(8.dp))
             }
             Row(
@@ -558,115 +566,181 @@ private fun HomeTab(
                 }
             }
             if (timer.running) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { IslandBus.pauseOrResumeTimer() }) {
-                        Text(if (timer.isPaused) strings.resumeLabel else strings.pauseLabel)
-                    }
-                    OutlinedButton(onClick = { IslandBus.addOneMinuteToTimer() }) {
-                        Text(strings.addMinuteLong)
-                    }
-                    OutlinedButton(onClick = { IslandBus.setTimer(TimerState()) }) {
-                        Text(strings.cancelLabel, color = AetherRed)
-                    }
+                    LiquidGlassButton(
+                        text = if (timer.isPaused) strings.resumeLabel else strings.pauseLabel,
+                        compact = true,
+                        onClick = { IslandBus.pauseOrResumeTimer() },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LiquidGlassButton(
+                        text = strings.addMinuteLong,
+                        compact = true,
+                        onClick = { IslandBus.addOneMinuteToTimer() },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LiquidGlassButton(
+                        text = strings.cancelLabel,
+                        variant = LiquidGlassButtonVariant.DESTRUCTIVE,
+                        compact = true,
+                        onClick = { IslandBus.setTimer(TimerState()) },
+                        modifier = Modifier.weight(0.9f),
+                    )
                 }
             }
         }
-
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = if (isWide) 1040.dp else 640.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Aether Dynamic",
-                    color = AetherGlassTheme.palette.textPrimary,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = strings.headerSubtitle,
-                    color = AetherGlassTheme.palette.textSecondary,
-                    fontSize = 12.sp,
-                )
-            }
-            LiquidGlassStatusPill(
-                text = if (running) strings.statusRunning else strings.statusStandby,
-                active = running,
-            )
-        }
-
-        LiquidGlassHeroControlCard(
-            statusMessage = when {
-                running && accessibilityActive -> strings.controlRunningEnhanced
-                running -> strings.controlRunning
-                !canStart -> strings.controlNeedPermission
-                else -> strings.controlReady
-            },
-            startLabel = strings.startButton,
-            stopLabel = strings.stopButton,
-            canStart = canStart,
-            running = running,
-            stopEnabled = stopEnabled,
-            onStart = onStart,
-            onStop = onStop,
+    val summaryCard: @Composable () -> Unit = {
+        DashboardStatusSummaryCard(
+            strings = strings,
+            accessibilityActive = accessibilityActive,
+            performanceProfile = perfProfile,
+            mediaPlaying = media?.isPlaying == true,
+            activeCount = notifications.size + (if (timer.running) 1 else 0),
         )
+    }
 
-            if (isWide) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Box(Modifier.weight(1.05f)) {
-                        InteractiveSandboxCard(
-                            settings = settings,
-                            strings = strings,
-                            batteryPercent = batteryPercent,
-                            isCharging = isCharging,
+    val quickActionsCard: @Composable () -> Unit = {
+        DashboardQuickActionsCard(
+            strings = strings,
+            manualGameActive = manualGameActive,
+            timerRemainingMs = timerRemainingMs,
+            currentThemeMode = settings.appThemeMode,
+            alignedFeedback = alignedFeedback,
+            onToggleGameMode = { IslandBus.setManualGameModeActive(!manualGameActive) },
+            onToggleQuickTimer = {
+                if (timer.running) {
+                    IslandBus.setTimer(TimerState())
+                } else {
+                    val total = 5 * 60_000L
+                    IslandBus.setTimer(
+                        TimerState(
+                            endAtMillis = System.currentTimeMillis() + total,
+                            totalMs = total,
+                            label = strings.quickTimerLabel(5),
                         )
-                    }
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.weight(0.95f),
-                    ) {
-                        permissionsCard()
-                        quickTimerCard()
-                    }
+                    )
+                    if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
+                    IslandService.startIfEnabled(context)
                 }
-            } else {
-                InteractiveSandboxCard(
-                    settings = settings,
-                    strings = strings,
-                    batteryPercent = batteryPercent,
-                    isCharging = isCharging,
-                )
-                permissionsCard()
-                quickTimerCard()
-            }
+            },
+            onCycleTheme = {
+                val nextMode = when (settings.appThemeMode) {
+                    AppThemeMode.SYSTEM -> AppThemeMode.DARK
+                    AppThemeMode.DARK -> AppThemeMode.LIGHT
+                    AppThemeMode.LIGHT -> AppThemeMode.SYSTEM
+                }
+                onUpdateSettings { it.copy(appThemeMode = nextMode) }
+            },
+            onAutoAlign = {
+                val profile = DeviceCutoutDetector.detect(context, hostView)
+                IslandBus.updateDeviceMetrics(profile, fromActivityWindow = true)
+                Prefs.saveDeviceMetrics(context, profile)
+                onUpdateSettings { s ->
+                    s.copy(
+                        topOffsetDp = profile.recommendedTopOffsetDp,
+                        horizontalOffsetDp = profile.recommendedHorizontalOffsetDp,
+                        alignment = profile.recommendedAlignment,
+                        pillHeightDp = profile.recommendedPillHeightDp,
+                        hasManualPosition = false,
+                    )
+                }
+                alignedFeedback = strings.alignedToastMsg(profile.recommendedTopOffsetDp)
+            },
+        )
+    }
 
-            Spacer(Modifier.height(12.dp))
+    val permSummaryCard: @Composable () -> Unit = {
+        DashboardPermissionsSummaryCard(
+            strings = strings,
+            overlayGranted = overlayGranted,
+            notificationGranted = notificationGranted,
+            accessibilityGranted = accessibilityGranted,
+            batteryIgnored = batteryIgnored,
+            grantedTotal = grantedTotal,
+            allTotal = allTotal,
+            onOpenPermissions = onOpenPermissions,
+        )
+    }
+
+    CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
+            ) {
+                DashboardMasterHeader(
+                    strings = strings,
+                    running = running,
+                    accessibilityActive = accessibilityActive,
+                    canStart = canStart,
+                    stopEnabled = stopEnabled,
+                    onStart = onStart,
+                    onStop = onStop,
+                )
+
+                if (layout.useTwoColumns) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
+                            modifier = Modifier.weight(1.08f),
+                        ) {
+                            InteractiveSandboxCard(
+                                settings = settings,
+                                strings = strings,
+                                batteryPercent = batteryPercent,
+                                isCharging = isCharging,
+                                perfProfile = perfProfile,
+                            )
+                            quickTimerCard()
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
+                            modifier = Modifier.weight(0.92f),
+                        ) {
+                            summaryCard()
+                            quickActionsCard()
+                            permSummaryCard()
+                        }
+                    }
+                } else {
+                    InteractiveSandboxCard(
+                        settings = settings,
+                        strings = strings,
+                        batteryPercent = batteryPercent,
+                        isCharging = isCharging,
+                        perfProfile = perfProfile,
+                    )
+                    summaryCard()
+                    quickActionsCard()
+                    permSummaryCard()
+                    quickTimerCard()
+                }
+
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InteractiveSandboxCard(
     settings: IslandSettings,
     strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
+    perfProfile: DevicePerformanceProfile,
 ) {
     var scene by remember { mutableStateOf(DemoScene.SPLIT) }
     var demoExpanded by remember { mutableStateOf(false) }
@@ -681,19 +755,7 @@ private fun InteractiveSandboxCard(
     var demoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var demoStopwatchBase by remember { mutableLongStateOf(System.currentTimeMillis() - 18_420L) }
     var demoTimerEnd by remember { mutableLongStateOf(System.currentTimeMillis() + 158_000L) }
-    val context = LocalContext.current
     val palette = AetherGlassTheme.palette
-    val hz by IslandBus.displayRefreshRateHz.collectAsState()
-    val powerSave by IslandBus.powerSaveActive.collectAsState()
-    val perfProfile = remember(settings.renderQualityMode, hz, powerSave) {
-        DevicePerformanceProfile.resolve(
-            mode = settings.renderQualityMode,
-            refreshRateHz = hz,
-            isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
-            isPowerSaveMode = powerSave,
-            sdkInt = Build.VERSION.SDK_INT,
-        )
-    }
 
     LaunchedEffect(scene, demoPlaying) {
         if (scene == DemoScene.STOPWATCH) {
@@ -749,7 +811,7 @@ private fun InteractiveSandboxCard(
     }
 
     LiquidGlassCard(
-        title = strings.sandboxTitle,
+        title = strings.dashboardPreviewTitle,
         trailingBadge = {
             LiquidGlassStatusPill(
                 text = strings.phaseLabel(previewPhase),
@@ -758,9 +820,10 @@ private fun InteractiveSandboxCard(
         },
     ) {
         Box(
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 128.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(
                     Brush.verticalGradient(
@@ -768,7 +831,7 @@ private fun InteractiveSandboxCard(
                     )
                 )
                 .border(1.dp, palette.previewStageBorder, RoundedCornerShape(22.dp))
-                .padding(horizontal = 8.dp, vertical = 14.dp),
+                .padding(horizontal = 10.dp, vertical = 18.dp),
         ) {
             IslandCapsule(
                 displayState = demoState,
@@ -833,17 +896,24 @@ private fun InteractiveSandboxCard(
             fontSize = 11.5.sp,
         )
         Spacer(Modifier.height(8.dp))
-        LiquidGlassChipRow(
-            items = DemoScene.entries,
-            selected = scene,
-            labelOf = { it.label(strings) },
-            onSelect = { entry ->
-                scene = entry
-                demoExpanded = false
-                demoSelectedId = null
-                demoReplyKey = null
-            },
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DemoScene.entries.forEach { entry ->
+                LiquidGlassChip(
+                    label = entry.label(strings),
+                    selected = scene == entry,
+                    onClick = {
+                        scene = entry
+                        demoExpanded = false
+                        demoSelectedId = null
+                        demoReplyKey = null
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -1042,14 +1112,18 @@ private fun AppsTab(
     var showAppPicker by remember { mutableStateOf(false) }
     var showFavoritesPicker by remember { mutableStateOf(false) }
 
+    val layout = AetherGlassTheme.layout
+    val scrollState = rememberScrollState()
+    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 820.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
+            .verticalScroll(scrollState)
+            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appsTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(strings.appsSubtitle, color = AetherGlassTheme.palette.textSecondary, fontSize = 12.5.sp)
@@ -1066,16 +1140,11 @@ private fun AppsTab(
             ) { onUpdateSettings { s -> s.copy(allAppsEnabled = it) } }
 
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            LiquidGlassButton(
+                text = if (settings.allAppsEnabled) strings.manageBlocklistButton else strings.manageAllowlistButton,
                 onClick = { showAppPicker = true },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    if (settings.allAppsEnabled) strings.manageBlocklistButton
-                    else strings.manageAllowlistButton
-                )
-            }
+            )
         }
 
         GlassCard(title = strings.liveActivitiesTitle) {
@@ -1122,18 +1191,17 @@ private fun AppsTab(
                 fontSize = 12.5.sp,
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            LiquidGlassButton(
+                text = strings.favoritesButton,
                 onClick = { showFavoritesPicker = true },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(strings.favoritesButton)
-            }
+            )
         }
 
         GameModeCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
 
         Spacer(Modifier.height(12.dp))
+    }
     }
     }
 
@@ -1178,22 +1246,15 @@ private fun AppearanceTab(
     strings: AppStrings,
     batteryPercent: Int,
     isCharging: Boolean,
+    perfProfile: DevicePerformanceProfile,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
     val palette = AetherGlassTheme.palette
-    val hz by IslandBus.displayRefreshRateHz.collectAsState()
-    val powerSave by IslandBus.powerSaveActive.collectAsState()
-    val perfProfile = remember(settings.renderQualityMode, hz, powerSave) {
-        DevicePerformanceProfile.resolve(
-            mode = settings.renderQualityMode,
-            refreshRateHz = hz,
-            isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
-            isPowerSaveMode = powerSave,
-            sdkInt = Build.VERSION.SDK_INT,
-        )
-    }
+    val layout = AetherGlassTheme.layout
+    val scrollState = rememberScrollState()
+    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
     var detectedProfile by remember { mutableStateOf<DeviceCutoutProfile?>(null) }
     LaunchedEffect(Unit) {
         hostView.post {
@@ -1203,14 +1264,15 @@ private fun AppearanceTab(
         }
     }
 
+    CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 820.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
+            .verticalScroll(scrollState)
+            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appearanceTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
@@ -1356,7 +1418,8 @@ private fun AppearanceTab(
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            OutlinedButton(
+            LiquidGlassButton(
+                text = strings.detectAlignButton,
                 onClick = {
                     val profile = DeviceCutoutDetector.detect(context, hostView)
                     detectedProfile = profile
@@ -1372,11 +1435,8 @@ private fun AppearanceTab(
                         )
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(strings.detectAlignButton)
-            }
+            )
             Spacer(Modifier.height(10.dp))
             LabeledSlider(strings.sliderTopOffset, "${settings.topOffsetDp} dp", settings.topOffsetDp.toFloat(), 0f..96f) {
                 onUpdateSettings { s -> s.copy(topOffsetDp = it.toInt(), hasManualPosition = true) }
@@ -1421,6 +1481,7 @@ private fun AppearanceTab(
         Spacer(Modifier.height(12.dp))
     }
     }
+    }
 }
 
 // =========================================================================
@@ -1434,14 +1495,18 @@ private fun BehaviorTab(
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
     onApplyImported: (IslandSettings) -> Unit,
 ) {
+    val layout = AetherGlassTheme.layout
+    val scrollState = rememberScrollState()
+    val lightShift = (scrollState.value / 420f).coerceIn(0f, 3f)
+    CompositionLocalProvider(LocalGlassLightShift provides lightShift) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .widthIn(max = 820.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
+            .verticalScroll(scrollState)
+            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.behaviorTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
@@ -1538,6 +1603,7 @@ private fun BehaviorTab(
         Spacer(Modifier.height(12.dp))
     }
     }
+    }
 }
 
 // =========================================================================
@@ -1550,24 +1616,6 @@ private fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     LiquidGlassCard(title = title) { content() }
-}
-
-@Composable
-private fun PermissionChecklistRow(
-    title: String,
-    description: String,
-    granted: Boolean,
-    strings: AppStrings,
-    onClick: () -> Unit,
-) {
-    LiquidGlassPermissionRow(
-        title = title,
-        description = description,
-        granted = granted,
-        enabledLabel = strings.permEnabled,
-        setupLabel = strings.permSetup,
-        onClick = onClick,
-    )
 }
 
 @Composable
@@ -1603,7 +1651,10 @@ private fun UpdateSection(strings: AppStrings) {
         Text(status, color = AetherGlassTheme.palette.textSecondary, fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            LiquidGlassButton(
+                text = strings.checkUpdateButton,
+                variant = LiquidGlassButtonVariant.PRIMARY,
+                enabled = !busy,
                 onClick = {
                     busy = true
                     status = strings.checkingUpdate
@@ -1623,12 +1674,14 @@ private fun UpdateSection(strings: AppStrings) {
                         }
                     }
                 },
-                enabled = !busy,
-            ) { Text(strings.checkUpdateButton) }
+            )
 
             val currentRelease = release
             if (currentRelease != null && AppUpdater.isNewer(currentRelease)) {
-                Button(
+                LiquidGlassButton(
+                    text = strings.downloadInstallButton,
+                    variant = LiquidGlassButtonVariant.SECONDARY,
+                    enabled = !busy,
                     onClick = {
                         busy = true
                         status = strings.downloadingAndVerifying
@@ -1646,8 +1699,7 @@ private fun UpdateSection(strings: AppStrings) {
                             }
                         }
                     },
-                    enabled = !busy,
-                ) { Text(strings.downloadInstallButton) }
+                )
             }
         }
         val notes = release?.notes

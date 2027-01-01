@@ -3,23 +3,21 @@ package com.aether.dynamic.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.Row
 import com.aether.dynamic.BuildConfig
 import com.aether.dynamic.island.AppThemeMode
 import com.aether.dynamic.island.DevicePerformanceProfile
@@ -63,12 +61,13 @@ fun RenderQualityCard(
             isLowRamDevice = DevicePerformanceProfile.isLowRam(context),
             isPowerSaveMode = powerSave,
             sdkInt = android.os.Build.VERSION.SDK_INT,
+            isReduceMotion = DevicePerformanceProfile.readReduceMotion(context),
         )
     }
     LiquidGlassCard(
         title = strings.performanceCardTitle,
         subtitle = strings.performanceCardSubtitle,
-        trailingBadge = { LiquidGlassStatusPill(text = strings.displayRefreshBadge(profile.refreshBucketHz), active = true) },
+        trailingBadge = { LiquidGlassCapsule(text = strings.displayRefreshBadge(profile.refreshBucketHz), active = true) },
     ) {
         LiquidGlassChipRow(
             items = RenderQualityMode.entries,
@@ -81,6 +80,7 @@ fun RenderQualityCard(
             strings.renderQualityDesc(settings.renderQualityMode),
             color = AetherGlassTheme.palette.textSecondary,
             fontSize = 12.sp,
+            lineHeight = 17.sp,
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -137,15 +137,18 @@ fun GameModeCard(
                 description = strings.gameModeManualDesc,
                 checked = manual,
             ) { IslandBus.setManualGameModeActive(it) }
-            OutlinedButton(
+            Spacer(Modifier.height(4.dp))
+            LiquidGlassButton(
+                text = strings.gameModePackagesButton(settings.gamePackages.size),
                 onClick = { showPicker = true },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(strings.gameModePackagesButton(settings.gamePackages.size)) }
+            )
             Spacer(Modifier.height(8.dp))
             Text(
                 strings.gameModeLimitationNote,
                 color = AetherGlassTheme.palette.textTertiary,
                 fontSize = 11.sp,
+                lineHeight = 16.sp,
             )
         }
     }
@@ -204,17 +207,24 @@ fun BackupCard(
     }
 
     LiquidGlassCard(title = strings.backupCardTitle, subtitle = strings.backupCardSubtitle) {
-        Text(strings.backupCardDesc, color = AetherGlassTheme.palette.textSecondary, fontSize = 12.sp)
+        Text(
+            strings.backupCardDesc,
+            color = AetherGlassTheme.palette.textSecondary,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+        )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
+            LiquidGlassButton(
+                text = strings.exportSettingsButton,
                 onClick = { exportLauncher.launch("aether-dynamic-settings.json") },
                 modifier = Modifier.weight(1f),
-            ) { Text(strings.exportSettingsButton) }
-            OutlinedButton(
+            )
+            LiquidGlassButton(
+                text = strings.importSettingsButton,
                 onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 modifier = Modifier.weight(1f),
-            ) { Text(strings.importSettingsButton) }
+            )
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
