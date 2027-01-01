@@ -769,25 +769,27 @@ private fun InteractiveSandboxCard(
             )
         },
     ) {
-        Box(
+        BoxWithConstraints(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 128.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .heightIn(min = 148.dp)
+                .clip(RoundedCornerShape(24.dp))
                 .background(
                     Brush.verticalGradient(
                         listOf(palette.previewStageTop, palette.previewStageBottom)
                     )
                 )
-                .border(1.dp, palette.previewStageBorder, RoundedCornerShape(22.dp))
-                .padding(horizontal = 10.dp, vertical = 18.dp),
+                .border(0.9.dp, palette.previewStageBorder, RoundedCornerShape(24.dp))
+                .padding(horizontal = 10.dp, vertical = 20.dp),
         ) {
+            val stageWidthDp = maxWidth.value.toInt().coerceAtLeast(320)
             InteractiveSandboxStage(
                 scene = scene,
                 demoExpanded = demoExpanded,
                 demoSelectedId = demoSelectedId,
                 demoReplyKey = demoReplyKey,
+                stageWidthDp = stageWidthDp,
                 settings = settings,
                 strings = strings,
                 batteryPercent = batteryPercent,
@@ -833,6 +835,7 @@ private fun InteractiveSandboxStage(
     demoExpanded: Boolean,
     demoSelectedId: String?,
     demoReplyKey: String?,
+    stageWidthDp: Int,
     settings: IslandSettings,
     strings: AppStrings,
     batteryPercent: Int,
@@ -908,9 +911,13 @@ private fun InteractiveSandboxStage(
         )
     }
 
+    val previewSettings = remember(settings, demoExpanded) {
+        if (demoExpanded) settings else settings.copy(scale = maxOf(settings.scale, 1.15f))
+    }
+
     IslandCapsule(
         displayState = demoState,
-        settings = settings,
+        settings = previewSettings,
         expanded = demoExpanded,
         batteryPercent = batteryPercent,
         isCharging = isCharging || scene == DemoScene.CHARGING,
@@ -918,6 +925,9 @@ private fun InteractiveSandboxStage(
         nowMillis = demoNow,
         quickReplyKey = demoReplyKey,
         flashlightOn = demoFlash,
+        windowWidthDp = stageWidthDp,
+        windowHeightDp = 420,
+        isLandscape = false,
         performanceProfile = perfProfile,
         onTapPrimary = {
             val next = !demoExpanded

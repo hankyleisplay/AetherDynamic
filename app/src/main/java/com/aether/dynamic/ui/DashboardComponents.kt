@@ -20,8 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,8 +47,8 @@ import com.aether.dynamic.island.DevicePerformanceProfile
 import com.aether.dynamic.util.Format
 
 /**
- * Single compact Master Header card combining brand title, ONE non-duplicated status pill,
- * live mode description, native [LiquidGlassSwitch], and compact CI-compatible Start/Stop button.
+ * Single refined optical Master Header card combining brand title, ONE compact status dot pill,
+ * live mode description, and ONE unified Start/Stop button (removing duplicate switch/stop controls).
  */
 @Composable
 fun DashboardMasterHeader(
@@ -66,19 +68,19 @@ fun DashboardMasterHeader(
         !canStart -> strings.controlNeedPermission
         else -> strings.controlReady
     }
+    val activeControl = running || stopEnabled
 
     LiquidGlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = AetherShapes.hero,
         cornerRadiusDp = 28.dp,
-        elevated = true,
-        accentTint = if (running) AetherGreen else null,
+        tier = GlassSurfaceTier.ELEVATED,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -91,14 +93,15 @@ fun DashboardMasterHeader(
                         color = palette.textPrimary,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp,
+                        letterSpacing = (-0.45).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = statusLine,
                         color = palette.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -109,35 +112,23 @@ fun DashboardMasterHeader(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                LiquidGlassSwitch(
-                    checked = running,
-                    enabled = running || canStart,
-                    onCheckedChange = { enable ->
-                        if (enable) onStart() else onStop()
-                    },
+            if (activeControl) {
+                LiquidGlassButton(
+                    text = strings.stopButton,
+                    icon = Icons.Filled.Stop,
+                    variant = LiquidGlassButtonVariant.DESTRUCTIVE,
+                    onClick = onStop,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.weight(1f))
-                if (running || stopEnabled) {
-                    LiquidGlassButton(
-                        text = strings.stopButton,
-                        variant = LiquidGlassButtonVariant.DESTRUCTIVE,
-                        compact = true,
-                        onClick = onStop,
-                    )
-                } else {
-                    LiquidGlassButton(
-                        text = strings.startButton,
-                        variant = LiquidGlassButtonVariant.PRIMARY,
-                        enabled = canStart,
-                        compact = true,
-                        onClick = onStart,
-                    )
-                }
+            } else {
+                LiquidGlassButton(
+                    text = strings.startButton,
+                    icon = Icons.Filled.PlayArrow,
+                    variant = LiquidGlassButtonVariant.PRIMARY,
+                    enabled = canStart,
+                    onClick = onStart,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
