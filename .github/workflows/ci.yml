@@ -183,15 +183,15 @@ jobs:
             local remote_path="$1"
             local local_path="$2"
             local attempt
-            for attempt in 1 2 3 4; do
+            for attempt in 1 2 3 4 5 6; do
               check_emu
               rm -f "$local_path"
-              if [ "$attempt" -le 2 ]; then
-                if timeout 25 adb shell uiautomator dump "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
+              if [ "$attempt" -eq 1 ]; then
+                if timeout 30 adb shell uiautomator dump "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
                   return 0
                 fi
               else
-                if timeout 25 adb shell uiautomator dump --compressed "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
+                if timeout 30 adb shell uiautomator dump --compressed "$remote_path" && adb pull "$remote_path" "$local_path" && [ -s "$local_path" ]; then
                   return 0
                 fi
               fi
@@ -199,11 +199,14 @@ jobs:
               adb shell pkill -f uiautomator >/dev/null 2>&1 || true
               sleep 3
             done
-            echo "ERROR: failed to dump UI to $local_path after 4 attempts" >&2
+            echo "ERROR: failed to dump UI to $local_path after 6 attempts" >&2
             return 1
           }
 
           adb shell wm dismiss-keyguard || true
+          adb shell settings put global window_animation_scale 0 || true
+          adb shell settings put global transition_animation_scale 0 || true
+          adb shell settings put global animator_duration_scale 0 || true
           adb install -r "$APK_FILE"
           adb logcat -c
           check_emu
