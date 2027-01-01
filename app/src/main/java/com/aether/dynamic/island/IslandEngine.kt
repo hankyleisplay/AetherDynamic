@@ -10,6 +10,7 @@ enum class IslandPhase {
     COMPACT,
     DUAL_ACTIVITY,
     EXPANDED,
+    TRANSITIONING,
 }
 
 /** Pure input snapshot for evaluating the Dynamic Island state machine. */

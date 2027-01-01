@@ -444,6 +444,9 @@ class IslandOverlayController(
                                 cutoutBottomDp = cutoutBottomDp,
                                 cutoutWidthDp = cutoutWidthDp,
                                 cutoutPosition = cutoutPosition,
+                                windowWidthDp = displayGeometry.widthDp,
+                                windowHeightDp = displayGeometry.heightDp,
+                                isLandscape = displayGeometry.isLandscape,
                                 hasFlashlight = deviceHasFlashlight,
                                 performanceProfile = performanceProfile,
                                 onSecondaryLeftPx = { leftPx ->

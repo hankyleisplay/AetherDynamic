@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -232,6 +233,9 @@ fun IslandCapsule(
     cutoutBottomDp: Int = 0,
     cutoutWidthDp: Int = 0,
     cutoutPosition: CutoutPosition = CutoutPosition.BEZEL_NO_CUTOUT,
+    windowWidthDp: Int? = null,
+    windowHeightDp: Int? = null,
+    isLandscape: Boolean = false,
     hasFlashlight: Boolean? = null,
     onMediaCustomAction: (MediaCustomActionItem) -> Unit = {},
     onToggleFavorite: () -> Unit = {},
@@ -258,11 +262,19 @@ fun IslandCapsule(
             cutoutPosition == CutoutPosition.TOP_NOTCH) &&
         cutoutWidthDp > 0
     val containerWidthPx = windowInfo.containerSize.width
-    val screenWidthDp = remember(containerWidthPx, density.density) {
-        if (containerWidthPx > 0 && density.density > 0f) {
-            (containerWidthPx / density.density).toInt().coerceAtLeast(320)
-        } else {
-            360
+    val containerHeightPx = windowInfo.containerSize.height
+    val screenWidthDp = remember(windowWidthDp, containerWidthPx, density.density) {
+        when {
+            windowWidthDp != null && windowWidthDp > 0 -> windowWidthDp.coerceAtLeast(320)
+            containerWidthPx > 0 && density.density > 0f -> (containerWidthPx / density.density).toInt().coerceAtLeast(320)
+            else -> 360
+        }
+    }
+    val screenHeightDp = remember(windowHeightDp, containerHeightPx, density.density) {
+        when {
+            windowHeightDp != null && windowHeightDp > 0 -> windowHeightDp.coerceAtLeast(320)
+            containerHeightPx > 0 && density.density > 0f -> (containerHeightPx / density.density).toInt().coerceAtLeast(320)
+            else -> 800
         }
     }
     val compactTier = CompactWindowMetrics.tierFor(primary, settings.idleStyle)
@@ -288,6 +300,41 @@ fun IslandCapsule(
             pillHeightDp = settings.pillHeightDp,
             hasCenterCutout = hasCenterCutout,
             cutoutWidthDp = cutoutWidthDp,
+        )
+    }
+    val baseDensity = LocalDensity.current
+    val clampedDensity = remember(baseDensity.density, baseDensity.fontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.15f),
+        )
+    }
+    val expandedCategory = remember(primary) { ExpandedIslandMetrics.categoryFor(primary) }
+    val expandedGeom = remember(
+        screenWidthDp,
+        screenHeightDp,
+        clampedDensity.fontScale,
+        expandedCategory,
+        displayState.allItems.size > 1,
+        isLandscape,
+        statusBarHeightDp,
+        cutoutBottomDp,
+        cutoutWidthDp,
+        settings.topOffsetDp,
+        settings.fillStatusBarGap,
+    ) {
+        ExpandedIslandMetrics.compute(
+            windowWidthDp = screenWidthDp,
+            windowHeightDp = screenHeightDp,
+            fontScale = clampedDensity.fontScale,
+            category = expandedCategory,
+            hasDualActivity = displayState.allItems.size > 1,
+            isLandscape = isLandscape,
+            statusBarHeightDp = statusBarHeightDp,
+            cutoutBottomDp = cutoutBottomDp,
+            cutoutWidthDp = cutoutWidthDp,
+            userTopOffsetDp = settings.topOffsetDp,
+            fillStatusBarGap = settings.fillStatusBarGap,
         )
     }
     val centerHoleGapDp = if (hasCenterCutout) (cutoutWidthDp + 14).coerceIn(32, 64).dp else 0.dp
@@ -333,22 +380,27 @@ fun IslandCapsule(
         glowPulse = glowPulse,
     )
 
-    // 圓角隨展開與填滿通知列狀態平滑變化（非對稱彈簧：收回更柔順帶 Q 彈回彈）
-    val fillTopExpanded = expanded && settings.fillStatusBarGap
+    // Floating superellipse corners always morph smoothly — never flattened to a 0dp banner
+    val morphKind = if (expanded) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE
+    val morphCornerSpec = IslandMotionEngine.animationSpec<Dp>(
+        style = settings.animationStyle,
+        kind = morphKind,
+        stiffnessScale = stiffnessScale,
+        reduceMotion = reduceMotion,
+    )
     val flushTopCollapsed = !expanded && settings.fillStatusBarGap && settings.topOffsetDp == 0
     val topCornerRadius by animateDpAsState(
         targetValue = when {
-            fillTopExpanded -> 0.dp
-            flushTopCollapsed -> 8.dp
-            expanded -> 38.dp
+            expanded -> expandedGeom.topCornerRadiusDp.dp
+            flushTopCollapsed -> 10.dp
             else -> pillHeight / 2f
         },
-        animationSpec = islandTransitionSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
+        animationSpec = morphCornerSpec,
         label = "islandTopCornerRadius",
     )
     val bottomCornerRadius by animateDpAsState(
-        targetValue = if (expanded) 38.dp else (pillHeight / 2f),
-        animationSpec = islandTransitionSpec<Dp>(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
+        targetValue = if (expanded) expandedGeom.bottomCornerRadiusDp.dp else (pillHeight / 2f),
+        animationSpec = morphCornerSpec,
         label = "islandBottomCornerRadius",
     )
     val safeTopCorner = topCornerRadius.coerceAtLeast(0.dp)
@@ -369,7 +421,14 @@ fun IslandCapsule(
         }
         if (!expanded && primary !is IslandItem.IdleItem) {
             popScale.snapTo(0.94f)
-            popScale.animateTo(1f, animationSpec = islandSpringSpec(settings.animationStyle, stiffnessScale))
+            popScale.animateTo(
+                1f,
+                animationSpec = IslandMotionEngine.animationSpec(
+                    style = settings.animationStyle,
+                    kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+                    stiffnessScale = stiffnessScale,
+                ),
+            )
         }
     }
 
@@ -385,16 +444,16 @@ fun IslandCapsule(
             return@LaunchedEffect
         }
         if (wasExpandedBefore && !expanded) {
-            delay(95L)
-            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.986f else 0.972f
-            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.024f
+            delay(85L)
+            val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.986f else 0.974f
+            val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.022f
             val impulseSpec = spring<Float>(
                 dampingRatio = 0.88f,
                 stiffness = 900f * stiffnessScale,
             )
             val reboundSpec = spring<Float>(
-                dampingRatio = 0.60f,
-                stiffness = 360f * stiffnessScale,
+                dampingRatio = 0.62f,
+                stiffness = 380f * stiffnessScale,
             )
             launch {
                 collapseBounceX.animateTo(dipX, animationSpec = impulseSpec)
@@ -415,10 +474,15 @@ fun IslandCapsule(
         if (!showSecondary) onSecondaryLeftPx(-1f)
     }
 
-    // 雙活動分裂動畫（0 = 合一, 1 = 完全分離）
+    // 雙活動分裂 / 合併物理動畫（0 = 合一, 1 = 完全分離）
     val splitFraction by animateFloatAsState(
         targetValue = if (showSecondary) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else islandSpringSpec(settings.animationStyle, stiffnessScale),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = settings.animationStyle,
+            kind = if (showSecondary) IslandMotionTransitionKind.DUAL_SPLIT else IslandMotionTransitionKind.DUAL_MERGE,
+            stiffnessScale = stiffnessScale,
+            reduceMotion = reduceMotion,
+        ),
         label = "splitFraction",
     )
     val splitGapDp = 9.dp
@@ -436,19 +500,34 @@ fun IslandCapsule(
     }
     val animatedDragX by animateFloatAsState(
         targetValue = dragX.coerceIn(-48f, 48f),
-        animationSpec = if (reduceMotion) snap() else islandSpringSpec(settings.animationStyle, stiffnessScale),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = settings.animationStyle,
+            kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+            stiffnessScale = stiffnessScale,
+            reduceMotion = reduceMotion,
+        ),
         label = "dragOffsetX",
     )
     val animatedHorizontalOffsetPx by animateFloatAsState(
         targetValue = if (expanded) 0f else horizontalOffsetPx,
-        animationSpec = islandTransitionSpec(settings.animationStyle, expanding = expanded, stiffnessScale = stiffnessScale, reduceMotion = reduceMotion),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = settings.animationStyle,
+            kind = morphKind,
+            stiffnessScale = stiffnessScale,
+            reduceMotion = reduceMotion,
+        ),
         label = "horizontalOffsetPx",
     )
     val capsuleInteraction = remember { MutableInteractionSource() }
     val isCapsulePressed by capsuleInteraction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isCapsulePressed && !reduceMotion) 0.975f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.70f, stiffness = 580f * stiffnessScale),
+        targetValue = if (isCapsulePressed && !reduceMotion) 0.976f else 1f,
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = settings.animationStyle,
+            kind = IslandMotionTransitionKind.PRESS,
+            stiffnessScale = stiffnessScale,
+            reduceMotion = reduceMotion,
+        ),
         label = "capsulePressScale",
     )
 
@@ -458,14 +537,6 @@ fun IslandCapsule(
             (settings.edgeGlowEnabled && settings.themeStyle != IslandThemeStyle.OBSIDIAN_OLED)
         )
 
-    val baseDensity = LocalDensity.current
-    val clampedDensity = remember(baseDensity.density, baseDensity.fontScale) {
-        Density(
-            density = baseDensity.density,
-            fontScale = baseDensity.fontScale.coerceIn(0.95f, 1.12f),
-        )
-    }
-
     CompositionLocalProvider(
         LocalDensity provides clampedDensity,
         LocalIslandPerformanceProfile provides performanceProfile,
@@ -473,8 +544,7 @@ fun IslandCapsule(
     CenteredSplitIslandLayout(
         expanded = expanded,
         alignment = settings.alignment,
-        fillTopEdge = fillTopExpanded,
-        compactWindowMode = false,
+        expandedSideMarginDp = expandedGeom.sideMarginDp,
         secondaryReservePx = secondaryReservePx,
         compactSidePadPx = compactSidePadPx,
         modifier = modifier
@@ -635,23 +705,13 @@ fun IslandCapsule(
                     )
                 }
 
-                // 內容區塊（外層由內層 animateContentSize 驅動尺寸，避免裁切彈跳縮放）
-                val cardTopY = if (fillTopExpanded) 0 else settings.topOffsetDp
-                val effectiveCutoutBottom = maxOf(
-                    cutoutBottomDp,
-                    if (cutoutWidthDp > 0) statusBarHeightDp else 0,
-                )
-                val expandedTopPad = when {
-                    effectiveCutoutBottom > 0 -> ((effectiveCutoutBottom - cardTopY) + 10).coerceIn(18, 64).dp
-                    fillTopExpanded -> maxOf((statusBarHeightDp * 0.72f).toInt(), 18).coerceIn(18, 54).dp
-                    else -> 18.dp
-                }
+                // 內容區塊（外層由內層 animateContentSize 驅動尺寸，避免裁切彈跳縮放；展開時嚴格遵守浮動膠囊寬度上限）
                 Box(
                     contentAlignment = Alignment.TopCenter,
                     modifier = Modifier.animateContentSize(
-                        animationSpec = islandTransitionSpec<IntSize>(
-                            settings.animationStyle,
-                            expanding = expanded,
+                        animationSpec = IslandMotionEngine.animationSpec<IntSize>(
+                            style = settings.animationStyle,
+                            kind = morphKind,
                             stiffnessScale = stiffnessScale,
                             reduceMotion = reduceMotion,
                         ),
@@ -667,8 +727,14 @@ fun IslandCapsule(
                     reduceMotion = reduceMotion,
                     modifier = if (expanded) {
                         Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = expandedTopPad, bottom = 18.dp)
+                            .width(expandedGeom.targetWidthDp.dp)
+                            .heightIn(max = expandedGeom.maxHeightDp.dp)
+                            .padding(
+                                start = expandedGeom.contentHorizontalPadDp.dp,
+                                end = expandedGeom.contentHorizontalPadDp.dp,
+                                top = expandedGeom.contentTopPadDp.dp,
+                                bottom = expandedGeom.contentBottomPadDp.dp,
+                            )
                     } else {
                         Modifier
                             .widthIn(
@@ -781,18 +847,17 @@ fun IslandCapsule(
 
 /**
  * 置中固定錨點排版：
- * - 展開時：主卡填滿螢幕頂部寬度（左右各留 8dp 邊距）並嚴格置中。
+ * - 展開時：維持浮動動態島安全邊距（expandedSideMarginDp），嚴格置中於螢幕頂端，絕不拉伸為全寬通知橫幅。
  * - 收合時：始終維持全寬統一座標系（不因視窗模式切換而偏移），主膠囊嚴格錨定水平正中央（alignment = 1）。
  */
 @Composable
 private fun CenteredSplitIslandLayout(
     expanded: Boolean,
     alignment: Int,
+    expandedSideMarginDp: Int,
     modifier: Modifier = Modifier,
-    fillTopEdge: Boolean = false,
-    compactWindowMode: Boolean = false,
-    secondaryReservePx: Int = 0,
-    compactSidePadPx: Int = 0,
+    @Suppress("UNUSED_PARAMETER") secondaryReservePx: Int = 0,
+    @Suppress("UNUSED_PARAMETER") compactSidePadPx: Int = 0,
     mainContent: @Composable () -> Unit,
     secondaryContent: (@Composable () -> Unit)?,
 ) {
@@ -806,8 +871,13 @@ private fun CenteredSplitIslandLayout(
         modifier = modifier,
     ) { measurables, constraints ->
         val maxW = constraints.maxWidth
-        val edgeMarginPx = 8.dp.roundToPx()
-        val maxAllowedW = if (expanded && !fillTopEdge) (maxW - edgeMarginPx * 2).coerceAtLeast(0) else maxW
+        val compactEdgeMarginPx = 8.dp.roundToPx()
+        val expandedEdgeMarginPx = expandedSideMarginDp.coerceAtLeast(12).dp.roundToPx()
+        val maxAllowedW = if (expanded) {
+            (maxW - expandedEdgeMarginPx * 2).coerceAtLeast(0)
+        } else {
+            maxW
+        }
 
         val main = measurables[0].measure(
             Constraints(minWidth = 0, maxWidth = maxAllowedW)
@@ -822,11 +892,11 @@ private fun CenteredSplitIslandLayout(
         val layoutH = maxOf(main.height, secondary?.height ?: 0)
         val secW = secondary?.width ?: 0
         val mainX = if (expanded) {
-            ((maxW - main.width) / 2).coerceAtLeast(0)
+            ((maxW - main.width) / 2).coerceAtLeast(expandedEdgeMarginPx.coerceAtMost((maxW - main.width).coerceAtLeast(0)))
         } else {
             when (alignment) {
-                0 -> edgeMarginPx.coerceAtMost((maxW - main.width).coerceAtLeast(0))
-                2 -> (maxW - edgeMarginPx - main.width - secW).coerceIn(0, (maxW - main.width).coerceAtLeast(0))
+                0 -> compactEdgeMarginPx.coerceAtMost((maxW - main.width).coerceAtLeast(0))
+                2 -> (maxW - compactEdgeMarginPx - main.width - secW).coerceIn(0, (maxW - main.width).coerceAtLeast(0))
                 else -> ((maxW - main.width) / 2).coerceAtLeast(0)
             }
         }
@@ -1669,6 +1739,15 @@ private fun ExpandedIslandBody(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        if (displayState.allItems.size > 1) {
+            DualActivityExpandedHeader(
+                items = displayState.allItems,
+                selectedIndex = displayState.selectedIndex,
+                strings = strings,
+                onSelectIndex = onSelectIndex,
+            )
+        }
+
         when (item) {
             is IslandItem.MusicItem -> MusicExpanded(
                 media = item.media,
@@ -1708,23 +1787,33 @@ private fun ExpandedIslandBody(
                 onTriggerAction = { action -> onTriggerAction(item.activity, action) },
             )
 
-            is IslandItem.TimerItem -> TimerExpanded(
-                item = item,
-                strings = strings,
-                onPauseResume = onPauseResumeTimer,
-                onAddMinute = onAddMinuteTimer,
-                onCancel = onCancelTimer,
-                onTriggerAction = { act ->
-                    item.externalActivity?.let { onTriggerAction(it, act) }
-                },
-                onOpenApp = { onOpenApp(item) },
-            )
+            is IslandItem.TimerItem -> if (item.isCountDown) {
+                CountdownTimerExpanded(
+                    item = item,
+                    strings = strings,
+                    onPauseResume = onPauseResumeTimer,
+                    onAddMinute = onAddMinuteTimer,
+                    onCancel = onCancelTimer,
+                    onTriggerAction = { act ->
+                        item.externalActivity?.let { onTriggerAction(it, act) }
+                    },
+                    onOpenApp = { onOpenApp(item) },
+                )
+            } else {
+                StopwatchExpanded(
+                    item = item,
+                    strings = strings,
+                    onPauseResume = onPauseResumeTimer,
+                    onCancel = onCancelTimer,
+                    onTriggerAction = { act ->
+                        item.externalActivity?.let { onTriggerAction(it, act) }
+                    },
+                    onOpenApp = { onOpenApp(item) },
+                )
+            }
 
-            is IslandItem.NavigationItem -> LiveGenericExpanded(
+            is IslandItem.NavigationItem -> NavigationExpanded(
                 activity = item.activity,
-                badgeIcon = Icons.Filled.Navigation,
-                badgeColor = AetherBlue,
-                label = strings.navLabel,
                 strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
@@ -1748,11 +1837,10 @@ private fun ExpandedIslandBody(
                 onTriggerAction = { onTriggerAction(item.activity, it) },
             )
 
-            is IslandItem.LiveOngoingItem -> LiveGenericExpanded(
+            is IslandItem.LiveOngoingItem -> PersistentActivityExpanded(
                 activity = item.activity,
-                badgeIcon = Icons.Filled.NotificationsActive,
                 badgeColor = Color(item.accentColor),
-                label = item.activity.appLabel,
+                nowMillis = nowMillis,
                 strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
@@ -1779,8 +1867,8 @@ private fun ExpandedIslandBody(
             )
         }
 
-        // 多活動分頁指示圓點
-        if (displayState.allItems.size > 1) {
+        // 多活動分頁指示圓點（超過兩項活動時輔助呈現順序）
+        if (displayState.allItems.size > 2) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1792,7 +1880,10 @@ private fun ExpandedIslandBody(
                     val selected = idx == displayState.selectedIndex
                     val dotWidth by animateDpAsState(
                         targetValue = if (selected) 16.dp else 5.dp,
-                        animationSpec = islandSpringSpec(settings.animationStyle),
+                        animationSpec = IslandMotionEngine.animationSpec(
+                            style = settings.animationStyle,
+                            kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+                        ),
                         label = "dotW$idx",
                     )
                     Box(
@@ -1807,6 +1898,107 @@ private fun ExpandedIslandBody(
                             .clickable { onSelectIndex(idx) }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DualActivityExpandedHeader(
+    items: List<IslandItem>,
+    selectedIndex: Int,
+    strings: AppStrings,
+    onSelectIndex: (Int) -> Unit,
+) {
+    val shown = remember(items, selectedIndex) {
+        val primaryIdx = selectedIndex.coerceIn(0, items.lastIndex)
+        val secondaryIdx = (primaryIdx + 1) % items.size
+        if (primaryIdx == secondaryIdx) listOf(primaryIdx to items[primaryIdx])
+        else listOf(primaryIdx to items[primaryIdx], secondaryIdx to items[secondaryIdx])
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        shown.forEach { (idx, entry) ->
+            val selected = idx == selectedIndex
+            val entryAccent = Color(entry.accentColor)
+            val icon = when (entry) {
+                is IslandItem.MusicItem -> Icons.Filled.MusicNote
+                is IslandItem.NotificationItem -> Icons.Filled.Notifications
+                is IslandItem.CallItem -> Icons.Filled.Call
+                is IslandItem.TimerItem -> Icons.Filled.Timer
+                is IslandItem.NavigationItem -> Icons.Filled.Navigation
+                is IslandItem.RecordingItem -> Icons.Filled.Mic
+                is IslandItem.DownloadItem -> Icons.Filled.Download
+                is IslandItem.LiveOngoingItem -> Icons.Filled.NotificationsActive
+                is IslandItem.SystemEventItem -> when (entry.event) {
+                    is SystemEvent.Charging -> Icons.Filled.BatteryChargingFull
+                    is SystemEvent.BluetoothAudio -> Icons.Filled.BluetoothConnected
+                    is SystemEvent.RingerMode -> Icons.Filled.Vibration
+                    is SystemEvent.TimerDone -> Icons.Filled.Timer
+                }
+                is IslandItem.IdleItem -> Icons.Filled.Smartphone
+            }
+            val label = when (entry) {
+                is IslandItem.MusicItem -> entry.media.title.ifBlank { entry.media.appLabel.ifBlank { strings.unknownTrack } }
+                is IslandItem.NotificationItem -> entry.activity.appLabel.ifBlank { entry.activity.title }
+                is IslandItem.CallItem -> entry.activity.title.ifBlank { strings.ongoingCallDefault }
+                is IslandItem.TimerItem -> strings.localizeTimerLabel(entry.label, entry.isCountDown)
+                is IslandItem.NavigationItem -> strings.navLabel
+                is IslandItem.RecordingItem -> strings.recordingDefault
+                is IslandItem.DownloadItem -> strings.downloadDefault
+                is IslandItem.LiveOngoingItem -> entry.activity.appLabel.ifBlank { strings.ongoingBadgeLabel }
+                is IslandItem.SystemEventItem -> when (val ev = entry.event) {
+                    is SystemEvent.Charging -> "${ev.percent}%"
+                    is SystemEvent.BluetoothAudio -> ev.deviceName.ifBlank { strings.btDeviceFallback }
+                    is SystemEvent.RingerMode -> when (ev.mode) {
+                        RingerModeType.SILENT -> strings.ringerSilentTitle
+                        RingerModeType.VIBRATE -> strings.ringerVibrateTitle
+                        RingerModeType.NORMAL -> strings.ringerNormalTitle
+                    }
+                    is SystemEvent.TimerDone -> strings.timerDoneExpandedTitle(ev.label)
+                }
+                is IslandItem.IdleItem -> "Aether"
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) Color.White.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.06f)
+                    )
+                    .border(
+                        width = 0.75.dp,
+                        color = if (selected) entryAccent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                        shape = CircleShape,
+                    )
+                    .clickable { onSelectIndex(idx) }
+                    .padding(horizontal = 10.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) entryAccent else Color.White.copy(alpha = 0.62f),
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = label,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                        lineHeightMultiplier = 1.15f,
+                    ),
+                )
             }
         }
     }
@@ -2028,6 +2220,30 @@ private fun MusicExpanded(
                     ),
                 )
             }
+        }
+    } else if (media.isPlaying) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            PulsingLiveDot(
+                color = accent,
+                size = 6.dp,
+                active = true,
+                allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
+            )
+            Text(
+                text = strings.liveAudioLabel,
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.68f),
+                    lineHeightMultiplier = 1.15f,
+                ),
+            )
         }
     }
 
@@ -2451,18 +2667,24 @@ private fun NotificationExpanded(
             )
         }
     } else if (!redacted && activity.actions.isNotEmpty()) {
-        // 真實 Android 通知動作按鈕列
+        // 真實 Android 通知動作按鈕列（依按鈕數量維持精緻比例，不拉伸單一按鈕）
+        val visibleActions = activity.actions.take(3)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (visibleActions.size == 1) Alignment.End else Alignment.Start),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            activity.actions.take(3).forEach { action ->
+            visibleActions.forEach { action ->
                 ActionPillButton(
                     text = action.title,
                     icon = if (action.hasRemoteInput) Icons.AutoMirrored.Filled.Reply else null,
                     background = if (action.hasRemoteInput) AetherBlue.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
                     tint = if (action.hasRemoteInput) Color(0xFF64B5FF) else Color.White,
-                    modifier = Modifier.weight(1f),
+                    borderColor = if (action.hasRemoteInput) Color(0xFF64B5FF).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.16f),
+                    modifier = if (visibleActions.size == 1) {
+                        Modifier.widthIn(min = 108.dp, max = 180.dp)
+                    } else {
+                        Modifier.weight(1f)
+                    },
                     onClick = {
                         if (action.hasRemoteInput) onOpenQuickReply()
                         else onTriggerAction(action)
@@ -2575,7 +2797,7 @@ private fun CallExpanded(
 }
 
 @Composable
-private fun TimerExpanded(
+private fun CountdownTimerExpanded(
     item: IslandItem.TimerItem,
     strings: AppStrings,
     onPauseResume: () -> Unit,
@@ -2585,16 +2807,12 @@ private fun TimerExpanded(
     onOpenApp: () -> Unit,
 ) {
     val timerTint = if (item.isPaused) AetherOrange.copy(alpha = 0.72f) else AetherOrange
-    val progress = when {
-        item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-        !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
-        else -> 0.72f
+    val progress = if (item.totalMs > 0L) {
+        (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0.72f
     }
-    val statusText = when {
-        item.isPaused -> strings.timerStatusPaused
-        item.isCountDown -> strings.timerStatusCountdown
-        else -> strings.timerStatusStopwatch
-    }
+    val statusText = if (item.isPaused) strings.timerStatusPaused else strings.timerStatusCountdown
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2606,10 +2824,10 @@ private fun TimerExpanded(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(52.dp)
+                .size(48.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(timerTint.copy(alpha = 0.24f), Color.Transparent)
+                        listOf(timerTint.copy(alpha = 0.22f), Color.Transparent)
                     ),
                     CircleShape,
                 ),
@@ -2617,14 +2835,14 @@ private fun TimerExpanded(
             CircularProgressRing(
                 progress = progress,
                 color = timerTint,
-                size = 48.dp,
-                strokeWidth = 4.dp,
+                size = 44.dp,
+                strokeWidth = 3.8.dp,
             )
             Icon(
                 imageVector = Icons.Filled.Timer,
                 contentDescription = null,
                 tint = timerTint,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
         Column(
@@ -2632,11 +2850,11 @@ private fun TimerExpanded(
             modifier = Modifier.weight(1f),
         ) {
             Text(
-                text = strings.localizeTimerLabel(item.label, item.isCountDown),
+                text = strings.localizeTimerLabel(item.label, isCountDown = true),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
-                    fontSize = 16.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     lineHeightMultiplier = 1.24f,
@@ -2647,32 +2865,40 @@ private fun TimerExpanded(
                 maxLines = 1,
                 softWrap = false,
                 style = islandTextStyle(
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.70f),
                     lineHeightMultiplier = 1.20f,
                 ),
             )
         }
-        if (!item.isCountDown) {
-            StopwatchMillisText(item = item, color = timerTint)
-        } else {
-            LiveCountdownText(
-                item = item,
-                style = islandTextStyle(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = timerTint,
-                    lineHeightMultiplier = 1.15f,
-                    tabularNums = true,
-                ),
-            )
-        }
+        LiveCountdownText(
+            item = item,
+            style = islandTextStyle(
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = timerTint,
+                lineHeightMultiplier = 1.15f,
+                tabularNums = true,
+            ),
+        )
+    }
+
+    if (item.totalMs > 0L) {
+        LinearProgressIndicator(
+            progress = { progress },
+            color = timerTint,
+            trackColor = Color.White.copy(alpha = 0.14f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape),
+        )
     }
 
     if (item.externalActivity == null) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             ActionPillButton(
@@ -2680,6 +2906,7 @@ private fun TimerExpanded(
                 icon = if (item.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                 background = AetherOrange.copy(alpha = 0.22f),
                 tint = AetherOrange,
+                borderColor = AetherOrange.copy(alpha = 0.42f),
                 modifier = Modifier.weight(1f),
                 onClick = onPauseResume,
             )
@@ -2696,22 +2923,154 @@ private fun TimerExpanded(
                 icon = Icons.Filled.Close,
                 background = AetherRed.copy(alpha = 0.20f),
                 tint = AetherRed,
+                borderColor = AetherRed.copy(alpha = 0.36f),
                 modifier = Modifier.weight(0.9f),
                 onClick = onCancel,
             )
         }
     } else if (item.externalActivity.actions.isNotEmpty()) {
+        val acts = item.externalActivity.actions.take(3)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (acts.size == 1) Alignment.End else Alignment.Start),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            item.externalActivity.actions.take(3).forEach { act ->
+            acts.forEach { act ->
                 ActionPillButton(
                     text = act.title,
                     icon = null,
                     background = AetherOrange.copy(alpha = 0.22f),
                     tint = AetherOrange,
-                    modifier = Modifier.weight(1f),
+                    borderColor = AetherOrange.copy(alpha = 0.42f),
+                    modifier = if (acts.size == 1) Modifier.widthIn(min = 108.dp, max = 180.dp) else Modifier.weight(1f),
+                    onClick = { onTriggerAction(act) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StopwatchExpanded(
+    item: IslandItem.TimerItem,
+    strings: AppStrings,
+    onPauseResume: () -> Unit,
+    onCancel: () -> Unit,
+    onTriggerAction: (NotificationActionItem) -> Unit,
+    onOpenApp: () -> Unit,
+) {
+    val swTint = if (item.isPaused) AetherCyan.copy(alpha = 0.72f) else AetherCyan
+    val sweepProgress = ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { if (item.externalActivity != null) onOpenApp() },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(swTint.copy(alpha = 0.20f), Color.Transparent)
+                    ),
+                    CircleShape,
+                ),
+        ) {
+            CircularProgressRing(
+                progress = sweepProgress,
+                color = swTint,
+                size = 44.dp,
+                strokeWidth = 3.5.dp,
+            )
+            Icon(
+                imageVector = Icons.Filled.Timer,
+                contentDescription = null,
+                tint = swTint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = strings.localizeTimerLabel(item.label, isCountDown = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.24f,
+                ),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                PulsingLiveDot(
+                    color = swTint,
+                    size = 6.dp,
+                    active = !item.isPaused,
+                    allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
+                )
+                Text(
+                    text = if (item.isPaused) strings.timerStatusPaused else strings.stopwatchRunningBadge,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.72f),
+                        lineHeightMultiplier = 1.15f,
+                    ),
+                )
+            }
+        }
+        StopwatchMillisText(item = item, color = swTint)
+    }
+
+    if (item.externalActivity == null) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            ActionPillButton(
+                text = if (item.isPaused) strings.resumeLabel else strings.pauseLabel,
+                icon = if (item.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                background = AetherCyan.copy(alpha = 0.22f),
+                tint = AetherCyan,
+                borderColor = AetherCyan.copy(alpha = 0.42f),
+                modifier = Modifier.weight(1f),
+                onClick = onPauseResume,
+            )
+            ActionPillButton(
+                text = strings.cancelLabel,
+                icon = Icons.Filled.Close,
+                background = AetherRed.copy(alpha = 0.20f),
+                tint = AetherRed,
+                borderColor = AetherRed.copy(alpha = 0.36f),
+                modifier = Modifier.weight(1f),
+                onClick = onCancel,
+            )
+        }
+    } else if (item.externalActivity.actions.isNotEmpty()) {
+        val acts = item.externalActivity.actions.take(3)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (acts.size == 1) Alignment.End else Alignment.Start),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            acts.forEach { act ->
+                ActionPillButton(
+                    text = act.title,
+                    icon = null,
+                    background = AetherCyan.copy(alpha = 0.20f),
+                    tint = AetherCyan,
+                    borderColor = AetherCyan.copy(alpha = 0.40f),
+                    modifier = if (acts.size == 1) Modifier.widthIn(min = 108.dp, max = 180.dp) else Modifier.weight(1f),
                     onClick = { onTriggerAction(act) },
                 )
             }
@@ -2907,11 +3266,8 @@ private fun DownloadExpanded(
 }
 
 @Composable
-private fun LiveGenericExpanded(
+private fun NavigationExpanded(
     activity: NotificationActivity,
-    badgeIcon: ImageVector,
-    badgeColor: Color,
-    label: String,
     strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
@@ -2923,36 +3279,72 @@ private fun LiveGenericExpanded(
             .fillMaxWidth()
             .clickable { onOpenApp() },
     ) {
-        NotificationAvatar(
-            avatar = activity.largeIcon ?: activity.appIcon,
-            fallback = badgeIcon,
-            size = 44.dp,
-            tint = badgeColor,
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(AetherBlue.copy(alpha = 0.34f), AetherCyan.copy(alpha = 0.22f))
+                    )
+                )
+                .border(0.85.dp, AetherCyan.copy(alpha = 0.44f), RoundedCornerShape(15.dp)),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Navigation,
+                contentDescription = strings.navLabel,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier.weight(1f),
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = activity.appLabel.ifBlank { strings.navLabel },
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AetherCyan,
+                        lineHeightMultiplier = 1.15f,
+                    ),
+                )
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(AetherBlue.copy(alpha = 0.22f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = strings.navActiveBadge,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF8CC8FF),
+                            lineHeightMultiplier = 1.1f,
+                        ),
+                    )
+                }
+            }
             Text(
-                text = label,
+                text = activity.title.ifBlank { strings.navLabel },
                 maxLines = 1,
-                softWrap = false,
-                style = islandTextStyle(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeColor,
-                    lineHeightMultiplier = 1.18f,
-                ),
-            )
-            Text(
-                text = activity.title.ifBlank { activity.appLabel },
-                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = islandTextStyle(
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    lineHeightMultiplier = 1.32f,
+                    lineHeightMultiplier = 1.24f,
                 ),
             )
             if (activity.text.isNotBlank()) {
@@ -2961,22 +3353,27 @@ private fun LiveGenericExpanded(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = islandTextStyle(
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
-                        color = Color.White.copy(alpha = 0.76f),
-                        lineHeightMultiplier = 1.40f,
+                        color = Color.White.copy(alpha = 0.78f),
+                        lineHeightMultiplier = 1.32f,
                     ),
                 )
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        activity.actions.take(2).forEach { act ->
+    val navActions = activity.actions.take(2)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (navActions.isEmpty()) Alignment.End else Alignment.Start),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        navActions.forEach { act ->
             ActionPillButton(
                 text = act.title,
                 icon = null,
-                background = badgeColor.copy(alpha = 0.2f),
-                tint = badgeColor,
+                background = AetherBlue.copy(alpha = 0.22f),
+                tint = Color(0xFF8CC8FF),
+                borderColor = AetherBlue.copy(alpha = 0.42f),
                 modifier = Modifier.weight(1f),
                 onClick = { onTriggerAction(act) },
             )
@@ -2986,7 +3383,134 @@ private fun LiveGenericExpanded(
             icon = Icons.AutoMirrored.Filled.OpenInNew,
             background = Color.White.copy(alpha = 0.12f),
             tint = Color.White,
-            modifier = Modifier.weight(0.9f),
+            modifier = if (navActions.isEmpty()) {
+                Modifier.widthIn(min = 104.dp, max = 168.dp)
+            } else {
+                Modifier.weight(0.9f)
+            },
+            onClick = onOpenApp,
+        )
+    }
+}
+
+@Composable
+private fun PersistentActivityExpanded(
+    activity: NotificationActivity,
+    badgeColor: Color,
+    nowMillis: Long,
+    strings: AppStrings,
+    onOpenApp: () -> Unit,
+    onTriggerAction: (NotificationActionItem) -> Unit,
+) {
+    val elapsedMs = if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
+        (nowMillis - activity.baseTimeMillis).coerceAtLeast(0L)
+    } else 0L
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenApp() },
+    ) {
+        NotificationAvatar(
+            avatar = activity.largeIcon ?: activity.appIcon,
+            fallback = Icons.Filled.NotificationsActive,
+            size = 44.dp,
+            tint = badgeColor,
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PulsingLiveDot(
+                    color = badgeColor,
+                    size = 6.dp,
+                    active = true,
+                    allowMotion = LocalIslandPerformanceProfile.current.allowAuraAnimation,
+                )
+                Text(
+                    text = activity.appLabel.ifBlank { strings.ongoingBadgeLabel },
+                    maxLines = 1,
+                    softWrap = false,
+                    style = islandTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        lineHeightMultiplier = 1.15f,
+                    ),
+                )
+                if (elapsedMs > 0L) {
+                    Text(
+                        text = Format.durationWithHours(elapsedMs),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = islandTextStyle(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.65f),
+                            lineHeightMultiplier = 1.15f,
+                            tabularNums = true,
+                        ),
+                    )
+                }
+            }
+            Text(
+                text = activity.title.ifBlank { activity.appLabel },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = islandTextStyle(
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    lineHeightMultiplier = 1.28f,
+                ),
+            )
+            if (activity.text.isNotBlank()) {
+                Text(
+                    text = activity.text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.74f),
+                        lineHeightMultiplier = 1.34f,
+                    ),
+                )
+            }
+        }
+    }
+    val actions = activity.actions.take(2)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (actions.isEmpty()) Alignment.End else Alignment.Start),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        actions.forEach { act ->
+            ActionPillButton(
+                text = act.title,
+                icon = null,
+                background = badgeColor.copy(alpha = 0.20f),
+                tint = badgeColor,
+                borderColor = badgeColor.copy(alpha = 0.40f),
+                modifier = Modifier.weight(1f),
+                onClick = { onTriggerAction(act) },
+            )
+        }
+        ActionPillButton(
+            text = strings.openButton,
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
+            background = Color.White.copy(alpha = 0.12f),
+            tint = Color.White,
+            modifier = if (actions.isEmpty()) {
+                Modifier.widthIn(min = 104.dp, max = 168.dp)
+            } else {
+                Modifier.weight(0.9f)
+            },
             onClick = onOpenApp,
         )
     }
@@ -3060,6 +3584,15 @@ private fun SystemEventExpanded(
                     ),
                 )
             }
+            LinearProgressIndicator(
+                progress = { (event.percent / 100f).coerceIn(0f, 1f) },
+                color = c,
+                trackColor = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape),
+            )
         }
 
         is SystemEvent.BluetoothAudio -> {
@@ -3643,30 +4176,43 @@ private fun ActionPillButton(
     background: Color,
     tint: Color,
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-    borderColor: Color = Color.White.copy(alpha = 0.16f),
+    padding: PaddingValues = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
+    borderColor: Color = Color.White.copy(alpha = 0.18f),
     onClick: () -> Unit,
 ) {
+    val perf = LocalIslandPerformanceProfile.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        targetValue = if (pressed && !perf.isReduceMotion) 0.945f else 1f,
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = AnimationStyle.SNAPPY,
+            kind = IslandMotionTransitionKind.PRESS,
+            stiffnessScale = perf.springStiffnessScale,
+            reduceMotion = perf.isReduceMotion,
+        ),
         label = "pillPress",
     )
     Row(
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .heightIn(min = 36.dp)
+            .then(
+                if (scale < 0.999f) {
+                    Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .clip(CircleShape)
             .background(background)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)
+                    listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)
                 )
             )
             .border(0.75.dp, borderColor, CircleShape)
@@ -3686,7 +4232,7 @@ private fun ActionPillButton(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
             style = islandTextStyle(
-                fontSize = 13.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
                 lineHeightMultiplier = 1.18f,
