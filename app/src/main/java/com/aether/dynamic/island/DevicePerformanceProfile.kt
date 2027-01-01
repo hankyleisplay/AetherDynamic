@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.Display
 import androidx.compose.runtime.Immutable
 
@@ -39,6 +40,7 @@ data class DevicePerformanceProfile(
     val allowGlowPulse: Boolean,
     val allowWaveformMotion: Boolean,
     val springStiffnessScale: Float,
+    val isReduceMotion: Boolean = false,
 ) {
     companion object {
         val DEFAULT = DevicePerformanceProfile(
@@ -52,6 +54,7 @@ data class DevicePerformanceProfile(
             allowGlowPulse = true,
             allowWaveformMotion = true,
             springStiffnessScale = 1.0f,
+            isReduceMotion = false,
         )
 
         /** Pure JVM-testable tier and capability resolver. */
@@ -61,6 +64,7 @@ data class DevicePerformanceProfile(
             isLowRamDevice: Boolean,
             isPowerSaveMode: Boolean,
             sdkInt: Int,
+            isReduceMotion: Boolean = false,
         ): DevicePerformanceProfile {
             val safeHz = if (refreshRateHz.isFinite() && refreshRateHz >= 30f) refreshRateHz else 60f
             val bucket = when {
@@ -79,10 +83,14 @@ data class DevicePerformanceProfile(
                     else -> RenderTier.HIGH
                 }
             }
-            val stiffnessScale = when (bucket) {
-                144, 120 -> 1.08f
-                90 -> 1.04f
-                else -> 1.0f
+            val stiffnessScale = if (isReduceMotion) {
+                1.0f
+            } else {
+                when (bucket) {
+                    144, 120 -> 1.08f
+                    90 -> 1.04f
+                    else -> 1.0f
+                }
             }
             return DevicePerformanceProfile(
                 refreshRateHz = safeHz,
@@ -91,24 +99,27 @@ data class DevicePerformanceProfile(
                 isPowerSaveMode = isPowerSaveMode,
                 effectiveTier = effectiveTier,
                 allowBlur = effectiveTier == RenderTier.HIGH && sdkInt >= 31,
-                allowAuraAnimation = effectiveTier != RenderTier.ECO,
-                allowGlowPulse = effectiveTier == RenderTier.HIGH,
-                allowWaveformMotion = effectiveTier != RenderTier.ECO,
+                allowAuraAnimation = !isReduceMotion && effectiveTier != RenderTier.ECO,
+                allowGlowPulse = !isReduceMotion && effectiveTier == RenderTier.HIGH,
+                allowWaveformMotion = !isReduceMotion && effectiveTier != RenderTier.ECO,
                 springStiffnessScale = stiffnessScale,
+                isReduceMotion = isReduceMotion,
             )
         }
 
-        /** Reads live display refresh rate, low-RAM flag, and battery saver state on Android. */
+        /** Reads live display refresh rate, low-RAM flag, battery saver, and reduce-motion state on Android. */
         fun detect(context: Context, mode: RenderQualityMode): DevicePerformanceProfile {
             val hz = readRefreshRateHz(context)
             val lowRam = isLowRam(context)
             val powerSave = isPowerSave(context)
+            val reduceMotion = readReduceMotion(context)
             return resolve(
                 mode = mode,
                 refreshRateHz = hz,
                 isLowRamDevice = lowRam,
                 isPowerSaveMode = powerSave,
                 sdkInt = Build.VERSION.SDK_INT,
+                isReduceMotion = reduceMotion,
             )
         }
 
@@ -124,6 +135,14 @@ data class DevicePerformanceProfile(
 
         fun isPowerSave(context: Context): Boolean = runCatching {
             context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+        }.getOrDefault(false)
+
+        fun readReduceMotion(context: Context): Boolean = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
         }.getOrDefault(false)
     }
 }
