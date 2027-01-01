@@ -1,19 +1,24 @@
-# Contributing to AetherDynamic
+# Contributing / 貢獻指南
 
-Thanks for contributing! Issues and pull requests are welcome in English or Traditional Chinese.
+Thanks for helping make AetherDynamic better! 感謝你的參與！
 
-## Report an issue
+## Workflow / 流程
+1. Fork and create a topic branch (`feat/...`, `fix/...`). 從 `main` 建立分支。
+2. Keep changes focused; do not bump `versionCode`/`versionName` in feature PRs.
+3. Before opening a PR run:
+   ```bash
+   ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+   ```
+4. Add/extend unit tests for logic changes (`app/src/test`).
+5. Describe the change and test evidence in the PR. 請在 PR 說明測試結果。
 
-Search existing issues first. Include the app version, device model, Android version, steps to reproduce, and expected versus actual behavior. For overlay or notification problems, say which relevant permissions are enabled. Screenshots or logs help; remove notification contents and other personal information before sharing them.
+## Guidelines / 規範
+- Kotlin + Jetpack Compose only; **no new dependencies** without discussion.
+- All user-facing strings must exist in both English and 繁體中文 (`AppStrings`). Add new strings as class-body getters.
+- Use brand-neutral wording; do not reference other vendors' product names in the UI or docs (enforced by `AppStringsTest`).
+- No ads, trackers, paywalls or telemetry. Privacy-sensitive data stays on device.
+- Never commit signing keys or secrets.
+- Release notes live in `docs/releases/<tag>.md` and must be bilingual.
 
-## Develop and test
-
-Follow the build and permission guidance in the README. Open the project in Android Studio and sync Gradle. Test the affected behavior on a device or emulator, and note the Android version and device used. For overlay changes, consider display cutouts, permission flows, notifications, music, charging and timers as relevant. Do not commit local configuration, signing keys or personal data.
-
-## Pull requests
-
-Keep changes focused. Describe what changed and why, link the issue if applicable, and list the checks or manual tests performed as well as any known limitations. Include before-and-after screenshots for visible changes. Update the README or changelog when the behavior or setup changes.
-
-## 繁體中文
-
-&#x6B61;&#x8FCE;&#x8CA2;&#x737B;&#x3002;&#x56DE;&#x5831;&#x554F;&#x984C;&#x6642;&#xFF0C;&#x8ACB;&#x63D0;&#x4F9B;&#x7248;&#x672C;&#x3001;&#x88DD;&#x7F6E;&#x548C;&#x91CD;&#x73FE;&#x6B65;&#x9A5F;&#x3002;
+## Code of conduct
+Be respectful and constructive.

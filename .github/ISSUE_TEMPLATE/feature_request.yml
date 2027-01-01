@@ -1,0 +1,15 @@
+name: Feature request / 功能建議
+description: Suggest an idea / 提出想法
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: Problem or use case / 使用情境}
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes: {label: Proposed solution / 建議方案}
+    validations: {required: true}
+  - type: textarea
+    id: limits
+    attributes: {label: Android limitations you know of / 已知系統限制}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="AetherDynamic banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B1020"/><stop offset="1" stop-color="#121C3A"/></linearGradient>
+    <radialGradient id="o1" cx="0.2" cy="0.2" r="0.6"><stop offset="0" stop-color="#4C8DFF" stop-opacity="0.45"/><stop offset="1" stop-color="#4C8DFF" stop-opacity="0"/></radialGradient>
+    <radialGradient id="o2" cx="0.85" cy="0.9" r="0.6"><stop offset="0" stop-color="#7AE7C7" stop-opacity="0.30"/><stop offset="1" stop-color="#7AE7C7" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.06"/></linearGradient>
+  </defs>
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <rect width="1280" height="360" fill="url(#o1)"/>
+  <rect width="1280" height="360" fill="url(#o2)"/>
+  <rect x="490" y="44" width="300" height="60" rx="30" fill="#000"/>
+  <rect x="490.5" y="44.5" width="299" height="59" rx="29.5" fill="none" stroke="#fff" stroke-opacity="0.25"/>
+  <circle cx="524" cy="74" r="10" fill="#1A2238"/><circle cx="524" cy="74" r="4" fill="#4C8DFF"/>
+  <g fill="#7AE7C7"><rect x="700" y="62" width="5" height="24" rx="2.5"/><rect x="711" y="56" width="5" height="36" rx="2.5"/><rect x="722" y="66" width="5" height="16" rx="2.5"/><rect x="733" y="58" width="5" height="32" rx="2.5"/><rect x="744" y="64" width="5" height="20" rx="2.5"/></g>
+  <rect x="300" y="140" width="680" height="150" rx="36" fill="url(#glass)" stroke="#fff" stroke-opacity="0.22"/>
+  <text x="640" y="212" text-anchor="middle" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="64" font-weight="700" fill="#F4F7FF">AetherDynamic</text>
+  <text x="640" y="256" text-anchor="middle" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="24" fill="#B8C4E6">The Free &amp; Open-Source Dynamic Island for Android</text>
+  <text x="640" y="330" text-anchor="middle" font-family="Inter, Segoe UI, Roboto, Arial, sans-serif" font-size="18" fill="#8D9BC4">Kotlin · Jetpack Compose · Liquid Glass UI · No ads · No tracking</text>
+</svg>

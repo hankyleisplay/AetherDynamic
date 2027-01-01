@@ -1,0 +1,23 @@
+name: Bug report / 錯誤回報
+description: Something does not work as expected / 功能不如預期
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: {label: App version / 版本, placeholder: "0.2.9"}
+    validations: {required: true}
+  - type: input
+    id: device
+    attributes: {label: Device model & Android version / 裝置與系統版本, placeholder: "Galaxy S25 FE, Android 16"}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes: {label: Steps to reproduce / 重現步驟}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: Expected vs actual / 預期與實際結果}
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes: {label: Screenshots or logs / 截圖或日誌 (please remove private info)}
