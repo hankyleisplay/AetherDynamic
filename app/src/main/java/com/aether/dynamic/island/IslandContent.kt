@@ -245,6 +245,7 @@ fun IslandCapsule(
     onSecondaryLeftPx: (Float) -> Unit = {},
     performanceProfile: DevicePerformanceProfile = DevicePerformanceProfile.DEFAULT,
     useLiveLeafClocks: Boolean = true,
+    onObservedPhaseChanged: (IslandPhase) -> Unit = {},
 ) {
     val context = LocalContext.current
     val windowInfo = LocalWindowInfo.current
@@ -356,6 +357,35 @@ fun IslandCapsule(
 
     val stiffnessScale = performanceProfile.springStiffnessScale
     val reduceMotion = performanceProfile.isReduceMotion
+    val motionTuning = LocalIslandMotionTuning.current
+    val desiredPhase = IslandMotionEngine.targetPhaseFor(
+        expanded = expanded,
+        primary = primary,
+        hasSecondary = showSecondary,
+    )
+    val phaseTracker = remember { IslandMotionEngine.PhaseTransitionTracker(desiredPhase) }
+    val morphKind = when {
+        expanded -> IslandMotionTransitionKind.EXPAND
+        showSecondary && phaseTracker.settledPhase != IslandPhase.DUAL_ACTIVITY -> IslandMotionTransitionKind.DUAL_SPLIT
+        !showSecondary && phaseTracker.settledPhase == IslandPhase.DUAL_ACTIVITY -> IslandMotionTransitionKind.DUAL_MERGE
+        else -> IslandMotionTransitionKind.COLLAPSE
+    }
+    LaunchedEffect(desiredPhase, reduceMotion, settings.animationStyle) {
+        val token = phaseTracker.requestTarget(desiredPhase, reduceMotion = reduceMotion)
+        onObservedPhaseChanged(phaseTracker.observedPhase)
+        if (phaseTracker.isInFlight) {
+            delay(
+                IslandMotionEngine.estimatedSettleMs(
+                    style = settings.animationStyle,
+                    kind = morphKind,
+                    reduceMotion = reduceMotion,
+                ),
+            )
+            if (phaseTracker.complete(token)) {
+                onObservedPhaseChanged(phaseTracker.observedPhase)
+            }
+        }
+    }
     val shouldPulseGlow = performanceProfile.allowGlowPulse &&
         primary !is IslandItem.IdleItem &&
         settings.themeStyle != IslandThemeStyle.OBSIDIAN_OLED
@@ -384,12 +414,12 @@ fun IslandCapsule(
     )
 
     // Floating superellipse corners always morph smoothly — never flattened to a 0dp banner
-    val morphKind = if (expanded) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE
     val morphCornerSpec = IslandMotionEngine.animationSpec<Dp>(
         style = settings.animationStyle,
-        kind = morphKind,
+        kind = if (expanded) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
         stiffnessScale = stiffnessScale,
         reduceMotion = reduceMotion,
+        tuning = motionTuning,
     )
     val flushTopCollapsed = !expanded && settings.fillStatusBarGap && settings.topOffsetDp == 0
     val topCornerRadius by animateDpAsState(
@@ -430,16 +460,17 @@ fun IslandCapsule(
                     style = settings.animationStyle,
                     kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
                     stiffnessScale = stiffnessScale,
+                    tuning = motionTuning,
                 ),
             )
         }
     }
 
-    // 卡片收合後輕微液態彈性落定（全物理彈簧，支援中斷與減少動畫設定）
+    // 卡片收合後輕微液態彈性落定（全物理彈簧，統一經由 IslandMotionEngine 3.0 驅動）
     val collapseBounceX = remember { Animatable(1f) }
     val collapseBounceY = remember { Animatable(1f) }
     var wasExpandedBefore by remember { mutableStateOf(expanded) }
-    LaunchedEffect(expanded, settings.animationStyle, reduceMotion) {
+    LaunchedEffect(expanded, settings.animationStyle, reduceMotion, motionTuning) {
         if (reduceMotion) {
             collapseBounceX.snapTo(1f)
             collapseBounceY.snapTo(1f)
@@ -450,13 +481,17 @@ fun IslandCapsule(
             delay(85L)
             val dipX = if (settings.animationStyle == AnimationStyle.SNAPPY) 0.986f else 0.974f
             val stretchY = if (settings.animationStyle == AnimationStyle.SNAPPY) 1.012f else 1.022f
-            val impulseSpec = spring<Float>(
-                dampingRatio = 0.88f,
-                stiffness = 900f * stiffnessScale,
+            val impulseSpec = IslandMotionEngine.springSpec<Float>(
+                style = AnimationStyle.SNAPPY,
+                kind = IslandMotionTransitionKind.PRESS,
+                stiffnessScale = stiffnessScale,
+                tuning = motionTuning,
             )
-            val reboundSpec = spring<Float>(
-                dampingRatio = 0.62f,
-                stiffness = 380f * stiffnessScale,
+            val reboundSpec = IslandMotionEngine.springSpec<Float>(
+                style = settings.animationStyle,
+                kind = IslandMotionTransitionKind.EXPAND,
+                stiffnessScale = stiffnessScale,
+                tuning = motionTuning,
             )
             launch {
                 collapseBounceX.animateTo(dipX, animationSpec = impulseSpec)
@@ -485,6 +520,7 @@ fun IslandCapsule(
             kind = if (showSecondary) IslandMotionTransitionKind.DUAL_SPLIT else IslandMotionTransitionKind.DUAL_MERGE,
             stiffnessScale = stiffnessScale,
             reduceMotion = reduceMotion,
+            tuning = motionTuning,
         ),
         label = "splitFraction",
     )
@@ -508,6 +544,7 @@ fun IslandCapsule(
             kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
             stiffnessScale = stiffnessScale,
             reduceMotion = reduceMotion,
+            tuning = motionTuning,
         ),
         label = "dragOffsetX",
     )
@@ -515,9 +552,10 @@ fun IslandCapsule(
         targetValue = if (expanded) 0f else horizontalOffsetPx,
         animationSpec = IslandMotionEngine.animationSpec(
             style = settings.animationStyle,
-            kind = morphKind,
+            kind = if (expanded) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
             stiffnessScale = stiffnessScale,
             reduceMotion = reduceMotion,
+            tuning = motionTuning,
         ),
         label = "horizontalOffsetPx",
     )
@@ -530,6 +568,7 @@ fun IslandCapsule(
             kind = IslandMotionTransitionKind.PRESS,
             stiffnessScale = stiffnessScale,
             reduceMotion = reduceMotion,
+            tuning = motionTuning,
         ),
         label = "capsulePressScale",
     )
@@ -714,9 +753,10 @@ fun IslandCapsule(
                     modifier = Modifier.animateContentSize(
                         animationSpec = IslandMotionEngine.animationSpec<IntSize>(
                             style = settings.animationStyle,
-                            kind = morphKind,
+                            kind = if (expanded) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
                             stiffnessScale = stiffnessScale,
                             reduceMotion = reduceMotion,
+                            tuning = motionTuning,
                         ),
                         alignment = Alignment.TopCenter,
                     ),
@@ -2083,9 +2123,17 @@ private fun MusicExpanded(
     onOpenAudioOutput: () -> Unit,
 ) {
     val accent = Color(media.accentColor)
+    val perf = LocalIslandPerformanceProfile.current
+    val motionTuning = LocalIslandMotionTuning.current
     val artScale by animateFloatAsState(
         targetValue = if (media.isPlaying) 1f else 0.90f,
-        animationSpec = islandSpringSpec(settings.animationStyle),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = settings.animationStyle,
+            kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+            stiffnessScale = perf.springStiffnessScale,
+            reduceMotion = perf.isReduceMotion,
+            tuning = motionTuning,
+        ),
         label = "artPauseScale",
     )
     val flanking = remember(media.customActions, media.supportsRating) {
@@ -2107,7 +2155,6 @@ private fun MusicExpanded(
         AudioOutputType.SPEAKER_CAST -> Icons.Filled.Cast
         AudioOutputType.PHONE -> Icons.Filled.Smartphone
     }
-    val perf = LocalIslandPerformanceProfile.current
 
     // Top row: Artwork + generous two-line track title row alongside compact waveform, then artist/output/extra row
     Row(
@@ -2392,9 +2439,16 @@ private fun MediaFlankActionButton(
     }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val perf = LocalIslandPerformanceProfile.current
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.84f else 1f,
-        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = AnimationStyle.SNAPPY,
+            kind = IslandMotionTransitionKind.PRESS,
+            stiffnessScale = perf.springStiffnessScale,
+            reduceMotion = perf.isReduceMotion,
+            tuning = LocalIslandMotionTuning.current,
+        ),
         label = "flankPress",
     )
     Box(
@@ -2469,9 +2523,16 @@ private fun MediaRatingHeartButton(
     val heartColor = if (liked) Color(0xFFFF4D6D) else Color.White.copy(alpha = 0.80f)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val perf = LocalIslandPerformanceProfile.current
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.82f else if (liked) 1.08f else 1f,
-        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = AnimationStyle.SNAPPY,
+            kind = IslandMotionTransitionKind.PRESS,
+            stiffnessScale = perf.springStiffnessScale,
+            reduceMotion = perf.isReduceMotion,
+            tuning = LocalIslandMotionTuning.current,
+        ),
         label = "heartScale",
     )
     Box(
@@ -4206,9 +4267,16 @@ private fun SpringCircleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val perf = LocalIslandPerformanceProfile.current
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.86f else 1f,
-        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = AnimationStyle.SNAPPY,
+            kind = IslandMotionTransitionKind.PRESS,
+            stiffnessScale = perf.springStiffnessScale,
+            reduceMotion = perf.isReduceMotion,
+            tuning = LocalIslandMotionTuning.current,
+        ),
         label = "btnPress",
     )
     Box(

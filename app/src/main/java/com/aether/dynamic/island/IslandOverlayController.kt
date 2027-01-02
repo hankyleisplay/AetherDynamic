@@ -410,10 +410,15 @@ class IslandOverlayController(
                             expanded = effectiveExpanded,
                             fillStatusBarGap = settings.fillStatusBarGap,
                         ).dp,
-                        animationSpec = islandMorphSpringSpec(
-                            settings.animationStyle,
-                            expanding = effectiveExpanded,
+                        animationSpec = IslandMotionEngine.animationSpec(
+                            style = settings.animationStyle,
+                            kind = if (effectiveExpanded) {
+                                IslandMotionTransitionKind.EXPAND
+                            } else {
+                                IslandMotionTransitionKind.COLLAPSE
+                            },
                             stiffnessScale = performanceProfile.springStiffnessScale,
+                            reduceMotion = performanceProfile.isReduceMotion,
                         ),
                         label = "overlayTopOffset",
                     )
@@ -462,6 +467,9 @@ class IslandOverlayController(
                                 performanceProfile = performanceProfile,
                                 onSecondaryLeftPx = { leftPx ->
                                     latestSecondaryLeftPx = leftPx
+                                },
+                                onObservedPhaseChanged = { phase ->
+                                    IslandBus.setObservedPhase(phase)
                                 },
                                 onTapPrimary = { handlePrimaryTap(displayState, effectiveExpanded) },
                                 onLongPressPrimary = { handlePrimaryLongPress(displayState, effectiveExpanded) },
