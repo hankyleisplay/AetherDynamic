@@ -522,7 +522,7 @@ fun LiquidGlassSurface(
     ) {
         if (useRichLayers) {
             // Path A: True in-app GPU backdrop sampling + AGSL SDF refraction chained with blur (API 33+)
-            if (useRealAgsl && refractionShader != null && backdrop != null &&
+            if (useRealAgsl && refractionShader != null &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             ) {
                 Box(
@@ -567,7 +567,7 @@ fun LiquidGlassSurface(
                             }
                         },
                 )
-            } else if (useRealBlurOnly && backdrop != null) {
+            } else if (useRealBlurOnly) {
                 // Path B: API 31–32 (or shader failure fallback) real GPU backdrop blur + neutral tint
                 Box(
                     modifier = Modifier

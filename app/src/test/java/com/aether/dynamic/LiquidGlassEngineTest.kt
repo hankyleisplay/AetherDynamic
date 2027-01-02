@@ -10,12 +10,42 @@ import com.aether.dynamic.ui.LiquidGlassTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.aether.dynamic.island.IslandGlassBackend
 import com.aether.dynamic.island.RenderQualityMode
+import com.aether.dynamic.island.resolveIslandGlassBackend
 import com.aether.dynamic.ui.GlassFallbackReason
 import com.aether.dynamic.ui.LiquidGlassMaterialConfig
 import org.junit.Assert.assertFalse
 
 class LiquidGlassEngineTest {
+
+    @Test
+    fun islandGlassBackendSelectsAgslOnlyWhenSupportedAndHealthy() {
+        assertEquals(
+            IslandGlassBackend.AGSL_OPTICAL,
+            resolveIslandGlassBackend(sdkInt = 33, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 32, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.BALANCED, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = true, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = true),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false, shaderFailed = true),
+        )
+    }
 
     @Test
     fun materialConfigClampsUnsafeAndNonFiniteValues() {

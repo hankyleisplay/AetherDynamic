@@ -697,13 +697,7 @@ fun IslandCapsule(
                                 scaleY = 1.38f
                                 alpha = 0.68f
                             }
-                            .then(
-                                if (performanceProfile.allowBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(38.dp)
-                                } else {
-                                    Modifier
-                                }
-                            ),
+                            .islandAlbumArtOpticalEffect(performanceProfile = performanceProfile),
                     )
                     Box(
                         Modifier
@@ -720,13 +714,16 @@ fun IslandCapsule(
                     )
                 }
 
-                // 液態黑曜石玻璃層：方向性微光與頂緣鏡面反光
-                IslandLiquidGlassOverlay(
+                // Island Glass Engine：API 33+ 原生 AGSL SDF 材質，較低階裝置安全降級至 Canvas
+                IslandOpticalSurface(
                     accentColor = accent,
                     expanded = expanded,
                     isIdle = primary is IslandItem.IdleItem,
+                    topCornerRadiusDp = safeTopCorner,
+                    bottomCornerRadiusDp = safeBottomCorner,
                     innerAmbientAlpha = if (hasMusicBackdrop) palette.innerAmbientAlpha * 0.45f else palette.innerAmbientAlpha,
                     topSpecularAlpha = palette.topSpecularAlpha,
+                    performanceProfile = performanceProfile,
                     modifier = Modifier.matchParentSize(),
                 )
 
@@ -856,12 +853,13 @@ fun IslandCapsule(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.width(splitGapDp * splitFraction),
                     ) {
-                        MetaballBridgeCanvas(
+                        IslandMetaballBridge(
                             splitFraction = splitFraction,
                             gapPx = splitGapPx,
                             heightPx = pillHeightPx,
                             color = palette.solidFallback,
                             borderColor = Color.White.copy(alpha = 0.2f),
+                            performanceProfile = performanceProfile,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(pillHeight),
@@ -1668,6 +1666,17 @@ private fun SecondarySatelliteBubble(
                 onClick = onClick,
             ),
     ) {
+        IslandOpticalSurface(
+            accentColor = accent,
+            expanded = false,
+            isIdle = false,
+            topCornerRadiusDp = size / 2f,
+            bottomCornerRadiusDp = size / 2f,
+            innerAmbientAlpha = palette.innerAmbientAlpha * 0.75f,
+            topSpecularAlpha = palette.topSpecularAlpha,
+            performanceProfile = LocalIslandPerformanceProfile.current,
+            modifier = Modifier.matchParentSize(),
+        )
         when (item) {
             is IslandItem.MusicItem -> ArtworkAvatar(
                 bitmap = item.media.art,
