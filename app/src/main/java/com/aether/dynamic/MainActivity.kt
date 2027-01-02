@@ -144,6 +144,7 @@ import com.aether.dynamic.ui.rememberLiquidGlassBackdropState
 import com.aether.dynamic.ui.NavigationChrome
 import com.aether.dynamic.ui.NavigationSidebarMode
 import com.aether.dynamic.ui.NavigationSidebarPrefs
+import com.aether.dynamic.ui.MaterialDebugLabScreen
 import com.aether.dynamic.ui.PermissionsScreen
 import com.aether.dynamic.ui.LiquidGlassChip
 import com.aether.dynamic.ui.LiquidGlassChipRow
@@ -273,8 +274,10 @@ private fun ControlCenterApp() {
 
     var currentTab by remember { mutableStateOf(ControlTab.HOME) }
     var showPermissionsScreen by remember { mutableStateOf(false) }
+    var showMaterialLab by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     BackHandler(enabled = showPermissionsScreen) { showPermissionsScreen = false }
+    BackHandler(enabled = showMaterialLab) { showMaterialLab = false }
 
     LaunchedEffect(Unit) {
         hostView.post {
@@ -417,6 +420,7 @@ private fun ControlCenterApp() {
                 isCharging = isCharging,
                 perfProfile = perfProfile,
                 onUpdateSettings = ::updateSettings,
+                onOpenMaterialLab = { showMaterialLab = true },
             )
 
             ControlTab.BEHAVIOR -> BehaviorTab(
@@ -454,7 +458,27 @@ private fun ControlCenterApp() {
                 AdaptiveLayoutSpec.resolve(maxWidth.value, maxHeight.value, fontScale, sidebarMode)
             }
             CompositionLocalProvider(LocalAdaptiveLayout provides layoutSpec) {
-                if (showPermissionsScreen) {
+                if (showMaterialLab) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding(),
+                    ) {
+                        MaterialDebugLabScreen(
+                            settings = settings,
+                            strings = strings,
+                            batteryPercent = if (battery >= 0) battery else 84,
+                            isCharging = isCharging,
+                            refreshRateHz = hz,
+                            isPowerSaveMode = powerSave,
+                            isReduceMotion = reduceMotion,
+                            isSoftwareRenderer = isSoftwareRenderer,
+                            onUpdateSettings = ::updateSettings,
+                            onBack = { showMaterialLab = false },
+                        )
+                    }
+                } else if (showPermissionsScreen) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1442,6 +1466,7 @@ private fun AppearanceTab(
     isCharging: Boolean,
     perfProfile: DevicePerformanceProfile,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
+    onOpenMaterialLab: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
@@ -1477,6 +1502,15 @@ private fun AppearanceTab(
 
         ThemeModeCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
         RenderQualityCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
+
+        LiquidGlassCard(title = strings.materialLabEntryTitle, subtitle = strings.materialLabEntryDesc) {
+            LiquidGlassButton(
+                text = strings.materialLabOpenButton,
+                onClick = onOpenMaterialLab,
+                variant = LiquidGlassButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         // 主題風格
         GlassCard(title = strings.themeCardTitle) {

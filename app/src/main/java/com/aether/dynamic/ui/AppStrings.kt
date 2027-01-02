@@ -453,6 +453,39 @@ data class AppStrings(
     val permChipOverlay: String get() = if (isEnglish) "Overlay" else "懸浮"
     val permChipNotif: String get() = if (isEnglish) "Notify" else "通知"
     val permChipAccess: String get() = if (isEnglish) "Access" else "無障礙"
+
+    // Material Debug Lab (v0.5.0)
+    val materialLabEntryTitle: String get() = if (isEnglish) "Material Debug Lab" else "材質實驗室"
+    val materialLabEntryDesc: String get() = if (isEnglish) {
+        "Test real GPU backdrop refraction, optical sliders, spring physics, and rendering diagnostics."
+    } else {
+        "即時測試真實 GPU 背景折射、光學參數、物理彈簧與渲染降級診斷。"
+    }
+    val materialLabOpenButton: String get() = if (isEnglish) "Open Lab" else "進入實驗室"
+    val materialLabResetButton: String get() = if (isEnglish) "Reset" else "重設預設值"
+    val materialLabDiagnosticsTitle: String get() = if (isEnglish) "Pipeline Diagnostics" else "渲染管線與降級診斷"
+    val materialLabRealNote: String get() = if (isEnglish) {
+        "In-app glass samples real GPU GraphicsLayer pixels. Cross-app overlay uses analytical AGSL + own album art lensing (never captures other apps)."
+    } else {
+        "App 內玻璃取樣真實 GPU GraphicsLayer 背景；跨 App 動態島採原生 AGSL 光學解析與自身封面透鏡（絕不擷取其他 App 畫面）。"
+    }
+    val materialLabBgChecker: String get() = if (isEnglish) "Checkerboard" else "彩色棋盤格"
+    val materialLabBgGradient: String get() = if (isEnglish) "Gradient" else "光譜漸層"
+    val materialLabBgScroll: String get() = if (isEnglish) "Scrollable" else "可捲動內容"
+    val materialLabModeReal: String get() = if (isEnglish) "v0.5 Real Refraction" else "v0.5 真實折射"
+    val materialLabModeLegacy: String get() = if (isEnglish) "v0.4 Simulated" else "v0.4 原始模擬"
+    val materialLabIslandPreviewTitle: String get() = if (isEnglish) "Dynamic Island State Preview" else "動態島狀態預覽"
+    val materialLabSlidersTitle: String get() = if (isEnglish) "Optical & Physics Controls" else "光學與物理即時參數"
+    val materialLabRefraction: String get() = if (isEnglish) "Refraction Strength" else "折射強度 (Refraction)"
+    val materialLabThickness: String get() = if (isEnglish) "Optical Thickness" else "光學厚度 (Thickness)"
+    val materialLabBlur: String get() = if (isEnglish) "Blur Radius" else "柔焦半徑 (Blur)"
+    val materialLabFresnel: String get() = if (isEnglish) "Fresnel Intensity" else "菲涅耳邊緣 (Fresnel)"
+    val materialLabSpecular: String get() = if (isEnglish) "Specular Intensity" else "鏡面高光 (Specular)"
+    val materialLabDispersion: String get() = if (isEnglish) "Chromatic Dispersion" else "色散偏移 (Dispersion)"
+    val materialLabTint: String get() = if (isEnglish) "Tint Opacity" else "霧面濃度 (Tint)"
+    val materialLabEdgeSoftness: String get() = if (isEnglish) "Edge Softness" else "邊緣柔化 (Edge Softness)"
+    val materialLabDamping: String get() = if (isEnglish) "Spring Damping" else "彈簧阻尼 (Damping)"
+    val materialLabStiffness: String get() = if (isEnglish) "Spring Stiffness" else "彈簧剛性 (Stiffness)"
     val permChipBattery: String get() = if (isEnglish) "Battery" else "電池"
     fun alignedToastMsg(offsetDp: Int): String = if (isEnglish) "Aligned (top ${offsetDp}dp)" else "已自動對齊（頂距 ${offsetDp}dp）"
     val sidebarExpandDesc: String get() = if (isEnglish) "Expand navigation sidebar" else "展開側邊導覽列"
