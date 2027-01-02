@@ -1,7 +1,7 @@
 # HANDOFF — AetherDynamic Liquid Glass 2.1 Final Polish
 
-- **Branch**: `feat/liquid-glass-2-1-polish` (branched from `main` at `a24eac7`, `v0.4.0` / `versionCode = 17`)
-- **Status**: **Ready for Pull Request review** (do NOT push or merge directly to `main` without confirmation).
+- **Branch**: `main` (`425aabe`, PR #5 merged from `feat/liquid-glass-2-1-polish`)
+- **Status**: **PR #5 merged into `main` (`425aabe`)** and releasing **`v0.4.1` (`versionCode = 18`)**. All `main` CI jobs (Unit Tests, Signed Release APK, Android 15 Emulator Smoke Test) passed (`53282235387`).
 - **Prior release**: PR #4 merged (`022e5d4`) and `v0.4.0` published with passing CI (`53135928315`).
 - **Constraints honored**: Zero signing/Secrets/manifest/LICENSE edits, zero WebView, zero ads/paywalls/tracking, zero unauthorized cross-app screen capture, brand-neutral UI/docs/comments, zero drawn substitute brand icons.
 
