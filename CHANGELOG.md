@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.5.0 (Unreleased) — Aether Glass Evolution
+
+- P0 Power Engine 2.0（`PowerScheduleCoordinator.kt` / `IslandLiveClockLeaves.kt` / `IslandService.kt` / `IslandOverlayController.kt` / `IslandState.kt` / `MediaWatcher.kt` / `IslandContent.kt`）：改為事件驅動截止時間排程，熄屏與閒置時零輪詢（僅排程嚴格未來時間戳防止過期通知空轉）；以 `elapsedRealtime()` 單調時鐘管理計時器到期與媒體進度基準，喚醒螢幕（`ACTION_SCREEN_ON` / `USER_PRESENT`）立即同步；移除全域週期性 `nowMillisFlow`，將倒數、碼錶與音樂進度隔離至葉節點 Composable 避免外層 `IslandCapsule` 重組。
+- P1 Motion Engine 3.0（`IslandMotionEngine.kt` / `IslandEffects.kt` / `IslandContent.kt` / `IslandOverlayController.kt`）：統一 `islandSpringSpec` / `islandMorphSpringSpec` / `islandTransitionSpec` / 波形滑桿彈簧至 `IslandMotionEngine`，新增 `MotionTuningOverrides` 與 `LocalIslandMotionTuning`；完整接入 `PhaseTransitionTracker` 與 `IslandBus.observedPhase` 管理 `TRANSITIONING` 狀態，支援快速連續點擊／活動切換中斷、速度連續性與過期回呼防護。
+- P2 Native Liquid Glass 3.0（`LiquidGlassMaterialConfig.kt` / `LiquidGlassBackdropHost.kt` / `LiquidGlassEngine.kt` / `AetherDesignSystem.kt` / `LiquidGlass.kt` / `MainActivity.kt`）：在 App 內部透過 `rememberGraphicsLayer()`（純 GPU `RenderNode`，零每幀 `Bitmap` 建立與 CPU 回讀）取樣真實背景內容，搭配 `RenderEffect.createChainEffect(refractEffect, blurEffect)` 與 `LIQUID_GLASS_REFRACTION_AGSL`（`uniform shader uBackdrop`）實現真實 SDF 法線 UV 折射、色散、菲涅爾邊緣反射與方向性鏡面高光；維持 API 31–32 `RenderEffect` 模糊、舊版內框與 `FROSTED_STATIC` 四級安全降級，並提供 `GlassPipelineDiagnostics`。
+- P3 Island Glass Engine（`IslandGlassRenderer.kt` / `IslandContent.kt`）：主膠囊與衛星氣泡在支援硬體上啟用解析型 AGSL SDF 光學著色器（`ISLAND_CAPSULE_AGSL`），展開專輯封面加入合法自身光學鏡片著色（`ISLAND_ALBUM_ART_AGSL`），雙活動橋梁支援 GPU `smin` 平滑聯集 Metaball（`ISLAND_METABALL_AGSL`）並保留 Canvas Bézier 降級方案；絕不擷取其他 App 畫面像素。
+- P4 材質除錯實驗室（`MaterialDebugLabScreen.kt` / `AppStrings.kt` / `MainActivity.kt`）：於外觀分頁新增即時調校實驗室，提供 10 項光學／彈簧滑桿、彩色棋盤格／漸層／可捲動測試舞台、v0.5 真實材質 vs v0.4 模擬材質對照、5 種動態島狀態預覽（含即時 `observedPhase`）、管線與降級診斷、品質切換，以及真實 `withFrameNanos` 滾動 30 幀 FPS／影格時間量測。
+- P5–P6 品質保證、SettingsBackup v2 與維護（`SettingsBackup.kt` / `SettingsCards.kt` / `LauncherAppIcon.kt` / `gradlew` / `.github/workflows/ci.yml` / `app/src/androidTest/`）：升級 `SettingsBackup` 至 v2（納入 `NavigationSidebarMode` 並向下相容 v1）；修正 `LauncherAppIcon.kt` 3 項 Lint 建議；補齊 Gradle 8.13 Wrapper；新增 `MainActivityUiTest.kt` 與 `SidebarAndRotationUiTest.kt` 兩組 Compose UI 儀器測試；CI 整合 `./gradlew`、`lintDebug`、Debug/AndroidTest APK 上傳與模擬器 `am instrument` 回歸執行（維持既有正式簽章流程，無 Debug Key 備援）。
+- 驗證：本機 134 項單元測試全數通過（20 套件）、Android Lint 0 Error（17 項版本／SDK 建議警告）、Debug APK（61M）與 AndroidTest APK（2.4M）建置成功。
+
+## v0.4.1
+
+- P0 橫向動態島顯示修復（`OverlayRotationCoordinator.kt` / `IslandState.kt` / `ExpandedIslandMetrics.kt` / `IslandOverlayController.kt` / `AppStrings.kt`）：導入 `prefSchemaVersion = 2` 遷移舊版持久化 `hideInLandscape = true` 至 `false`（後續手動切換仍保留），支援 `ROTATION_90` / `ROTATION_270` 並加入 `clampHorizontalOffsetDp` 與 `resolveSafeTopOffsetDp`，新增隱私安全 `Log.d("AetherOverlay", ...)` 診斷；遊戲模式與螢幕方向完全獨立。
+- P1 Liquid Glass 2.1 精修（`Theme.kt` / `LiquidGlassEngine.kt` / `AetherDesignSystem.kt` / `DynamicNotificationListener.kt` / `IslandContent.kt`）：降低過強白邊光暈與 AGSL alpha 上限至 `0.30`、細化邊框厚度與底部內陰影、新增 `ensureDarkSurfaceTextArgb` 拉升暗底強調色亮度至 `>= 0.36f`、`MusicExpanded` 改為雙行歌名避免截斷、`DualActivityExpandedHeader` 升級為分段玻璃槽並精修分頁點與 `x/y` 計數。
+- P3 可收合導覽列（DataStore）與啟動器圖示同步（`NavigationSidebarState.kt` / `AdaptiveLayout.kt` / `LauncherAppIcon.kt` / `LiquidGlass.kt` / `DashboardComponents.kt` / `MainActivity.kt`）：新增 `androidx.datastore:datastore-preferences:1.1.7` 持久化 `EXPANDED` / `COMPACT` / `COLLAPSED` 三模式、保留分頁與捲動狀態、頂部浮動展開入口；`LauncherAppIcon` 透過 `PackageManager.getApplicationIcon` 即時同步已安裝的 Adaptive Icon。
+- 驗證：116 項單元測試全數通過（19 套件）、Android Lint 0 Error（16 警告）、`main` CI（`53282235387`）通過。
+
+## v0.4.0
+
+- P0 旋轉消失 Bug 修復（`OverlayRotationCoordinator.kt` / `IslandOverlayController.kt` / `IslandAccessibilityService.kt` / `IslandService.kt`）：將可見度與視窗 flags 移至 controller 獨立 `CoroutineScope` 消除 `View.GONE` 死鎖，改讀 API 30+ `currentWindowMetrics` 並註冊 `DisplayListener` 與單次 150ms 校正、檢查 `isAttachedToWindow` 單次重掛，預設關閉 `hideInLandscape`。
+- P1 浮動展開動態島重構（`ExpandedIslandMetrics.kt` / `IslandContent.kt`）：平板與橫向鎖定 `336–440dp`（大字體上限 `456dp`）並保留安全側邊距維持膠囊比例；建立 11 類活動專用展開排版（雙活動切換列、獨立倒數與毫秒碼錶、導航、持續活動、通知 `RemoteInput` 快速回覆與比例按鈕）。
+- P2 Motion Engine 2.0（`IslandMotionEngine.kt` / `IslandEngine.kt` / `AppStrings.kt`）：新增 `IslandPhase.TRANSITIONING`、非對稱彈簧曲線、更新率剛度縮放、減少動態效果 `snap()` 與可中斷 `PhaseTransitionTracker`。
+- P3 Liquid Glass 2.0 & P4 Dashboard 精修：新增 `GlassSurfaceTier` 四級材質、中性黑曜石／白霜配色、升級 AGSL 菲涅爾倒角、統一 Dashboard 單一啟停按鈕並放大互動預覽舞台。
+- 驗證：106 項單元測試全數通過（18 套件）、Android Lint 0 Error（12 警告）、`main` CI（`53135928315`）通過。
+
 ## v0.3.1
 
 - P0 版面與視覺修復（`AdaptiveLayout.kt` / `LiquidGlass.kt` / `MainActivity.kt`）：改以視窗寬度與系統字體縮放綜合判斷雙欄斷點（`windowWidthDp >= 900dp` 且有效內容寬度 `>= 820dp`），修正 Samsung Galaxy Tab A9+ 直向雙欄過窄、消除左側底部留白、將 11 種即時預覽場景改為不裁切的 `FlowRow`、移除側邊導覽軌重複狀態標記、精簡標籤換行並收斂啟動／停止操作。

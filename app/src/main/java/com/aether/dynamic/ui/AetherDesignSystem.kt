@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.aether.dynamic.island.RenderQualityMode
 import com.aether.dynamic.island.RenderTier
 
 /** Unified spacing tokens for the Aether Design System. */
@@ -80,6 +81,49 @@ object AetherGlassTokens {
         sdkInt >= 33 && renderTier == RenderTier.HIGH && !isReduceMotion -> LiquidGlassTier.SHADER_BLUR
         sdkInt >= 31 && renderTier == RenderTier.HIGH -> LiquidGlassTier.RENDER_EFFECT_BLUR
         else -> LiquidGlassTier.FROSTED_STATIC
+    }
+
+    /** Produces a complete diagnostic explanation for the active Liquid Glass 3.0 pipeline. */
+    fun diagnosePipeline(
+        sdkInt: Int,
+        mode: RenderQualityMode,
+        isLowRamDevice: Boolean,
+        isPowerSaveMode: Boolean,
+        isReduceMotion: Boolean,
+        isSoftwareRenderer: Boolean,
+        shaderInitFailed: Boolean = false,
+    ): GlassPipelineDiagnostics {
+        val resolvedTier = when {
+            isLowRamDevice || isPowerSaveMode || isSoftwareRenderer -> RenderTier.ECO
+            mode == RenderQualityMode.ECO -> RenderTier.ECO
+            mode == RenderQualityMode.BALANCED -> RenderTier.BALANCED
+            mode == RenderQualityMode.HIGH -> RenderTier.HIGH
+            else -> RenderTier.HIGH
+        }
+        val baseGlassTier = resolveGlassTier(sdkInt, resolvedTier, isReduceMotion)
+        val effectiveGlassTier = if (shaderInitFailed && baseGlassTier == LiquidGlassTier.SHADER_BLUR) {
+            if (sdkInt >= 31) LiquidGlassTier.RENDER_EFFECT_BLUR else LiquidGlassTier.FROSTED_STATIC
+        } else {
+            baseGlassTier
+        }
+        val reason = when {
+            shaderInitFailed && baseGlassTier == LiquidGlassTier.SHADER_BLUR -> GlassFallbackReason.SHADER_INIT_FAILED
+            effectiveGlassTier == LiquidGlassTier.SHADER_BLUR -> GlassFallbackReason.NONE
+            isSoftwareRenderer -> GlassFallbackReason.SOFTWARE_RENDERER
+            isLowRamDevice -> GlassFallbackReason.LOW_RAM_DEVICE
+            isPowerSaveMode -> GlassFallbackReason.POWER_SAVE_MODE
+            mode == RenderQualityMode.ECO || mode == RenderQualityMode.BALANCED -> GlassFallbackReason.USER_QUALITY_MODE
+            isReduceMotion && sdkInt >= 33 -> GlassFallbackReason.REDUCE_MOTION
+            sdkInt in 31..32 -> GlassFallbackReason.API_31_32_NO_AGSL
+            sdkInt < 31 -> GlassFallbackReason.API_BELOW_31
+            else -> GlassFallbackReason.NONE
+        }
+        return GlassPipelineDiagnostics(
+            tier = effectiveGlassTier,
+            reason = reason,
+            usesRealBackdropSampling = effectiveGlassTier != LiquidGlassTier.FROSTED_STATIC,
+            usesAgslRefraction = effectiveGlassTier == LiquidGlassTier.SHADER_BLUR,
+        )
     }
 
     /** Returns normalized shader glaze intensity multiplier per glass surface tier. */

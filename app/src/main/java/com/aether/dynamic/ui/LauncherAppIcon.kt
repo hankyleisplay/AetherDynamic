@@ -1,6 +1,5 @@
 package com.aether.dynamic.ui
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -11,7 +10,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
+import androidx.core.graphics.createBitmap
 
 /**
  * Renders the actual installed launcher icon for this app / build variant via `PackageManager`.
@@ -21,15 +22,16 @@ import androidx.compose.ui.unit.Dp
 @Composable
 fun LauncherAppIcon(
     size: Dp,
-    contentDescription: String? = "Aether Dynamic",
     modifier: Modifier = Modifier,
+    contentDescription: String? = "Aether Dynamic",
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val px = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
     val iconBitmap = remember(context.packageName, context.applicationInfo.icon, px) {
         val rawDrawable = context.packageManager.getApplicationIcon(context.applicationInfo)
-        val drawable = rawDrawable.constantState?.newDrawable(context.resources)?.mutate() ?: rawDrawable
-        val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val drawable = rawDrawable.constantState?.newDrawable(resources)?.mutate() ?: rawDrawable
+        val bitmap = createBitmap(px, px)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, px, px)
         drawable.draw(canvas)

@@ -171,6 +171,8 @@ fun GameModeCard(
 fun BackupCard(
     strings: AppStrings,
     onApplyImported: (IslandSettings) -> Unit,
+    sidebarMode: NavigationSidebarMode? = null,
+    onApplySidebarMode: (NavigationSidebarMode) -> Unit = {},
 ) {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
@@ -180,7 +182,11 @@ fun BackupCard(
     ) { uri ->
         if (uri != null) {
             val ok = runCatching {
-                val json = SettingsBackup.exportJson(IslandBus.settings.value, BuildConfig.VERSION_NAME)
+                val json = SettingsBackup.exportJson(
+                    settings = IslandBus.settings.value,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    sidebarMode = sidebarMode,
+                )
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                     ?: error("no stream")
             }.isSuccess
@@ -200,6 +206,7 @@ fun BackupCard(
             message = result.fold(
                 onSuccess = {
                     onApplyImported(it.settings)
+                    it.sidebarMode?.let(onApplySidebarMode)
                     if (it.warnings.isEmpty()) strings.importSuccessMsg
                     else strings.importSuccessWithWarningsMsg(it.warnings.size)
                 },

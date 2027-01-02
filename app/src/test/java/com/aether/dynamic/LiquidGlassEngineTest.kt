@@ -10,8 +10,124 @@ import com.aether.dynamic.ui.LiquidGlassTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.aether.dynamic.island.IslandGlassBackend
+import com.aether.dynamic.island.RenderQualityMode
+import com.aether.dynamic.island.resolveIslandGlassBackend
+import com.aether.dynamic.ui.GlassFallbackReason
+import com.aether.dynamic.ui.LiquidGlassMaterialConfig
+import org.junit.Assert.assertFalse
 
 class LiquidGlassEngineTest {
+
+    @Test
+    fun islandGlassBackendSelectsAgslOnlyWhenSupportedAndHealthy() {
+        assertEquals(
+            IslandGlassBackend.AGSL_OPTICAL,
+            resolveIslandGlassBackend(sdkInt = 33, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 32, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.BALANCED, isReduceMotion = false, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = true, isSoftwareRenderer = false),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = true),
+        )
+        assertEquals(
+            IslandGlassBackend.CANVAS_FALLBACK,
+            resolveIslandGlassBackend(sdkInt = 35, renderTier = RenderTier.HIGH, isReduceMotion = false, isSoftwareRenderer = false, shaderFailed = true),
+        )
+    }
+
+    @Test
+    fun materialConfigClampsUnsafeAndNonFiniteValues() {
+        val raw = LiquidGlassMaterialConfig(
+            refractionStrength = 2.5f,
+            opticalThickness = 1f,
+            blurRadiusDp = -10f,
+            fresnelIntensity = Float.NaN,
+            specularIntensity = 1.8f,
+            chromaticDispersion = -0.3f,
+            tintOpacity = 0.9f,
+            edgeSoftness = 12f,
+            springDampingMultiplier = 0.1f,
+            springStiffnessMultiplier = Float.POSITIVE_INFINITY,
+        ).clamped()
+        assertEquals(1f, raw.refractionStrength, 0.001f)
+        assertEquals(4f, raw.opticalThickness, 0.001f)
+        assertEquals(0f, raw.blurRadiusDp, 0.001f)
+        assertEquals(LiquidGlassMaterialConfig.DEFAULT.fresnelIntensity, raw.fresnelIntensity, 0.001f)
+        assertEquals(1f, raw.specularIntensity, 0.001f)
+        assertEquals(0f, raw.chromaticDispersion, 0.001f)
+        assertEquals(0.45f, raw.tintOpacity, 0.001f)
+        assertEquals(6f, raw.edgeSoftness, 0.001f)
+        assertEquals(0.65f, raw.springDampingMultiplier, 0.001f)
+        assertEquals(LiquidGlassMaterialConfig.DEFAULT.springStiffnessMultiplier, raw.springStiffnessMultiplier, 0.001f)
+    }
+
+    @Test
+    fun diagnosePipelineReportsAccurateFallbackReasons() {
+        val api35Full = AetherGlassTokens.diagnosePipeline(
+            sdkInt = 35,
+            mode = RenderQualityMode.HIGH,
+            isLowRamDevice = false,
+            isPowerSaveMode = false,
+            isReduceMotion = false,
+            isSoftwareRenderer = false,
+        )
+        assertEquals(LiquidGlassTier.SHADER_BLUR, api35Full.tier)
+        assertEquals(GlassFallbackReason.NONE, api35Full.reason)
+        assertTrue(api35Full.usesRealBackdropSampling)
+        assertTrue(api35Full.usesAgslRefraction)
+
+        val api31 = AetherGlassTokens.diagnosePipeline(31, RenderQualityMode.AUTO, false, false, false, false)
+        assertEquals(LiquidGlassTier.RENDER_EFFECT_BLUR, api31.tier)
+        assertEquals(GlassFallbackReason.API_31_32_NO_AGSL, api31.reason)
+        assertTrue(api31.usesRealBackdropSampling)
+        assertFalse(api31.usesAgslRefraction)
+
+        val api29 = AetherGlassTokens.diagnosePipeline(29, RenderQualityMode.HIGH, false, false, false, false)
+        assertEquals(LiquidGlassTier.FROSTED_STATIC, api29.tier)
+        assertEquals(GlassFallbackReason.API_BELOW_31, api29.reason)
+        assertFalse(api29.usesRealBackdropSampling)
+
+        val lowRam = AetherGlassTokens.diagnosePipeline(35, RenderQualityMode.HIGH, true, false, false, false)
+        assertEquals(GlassFallbackReason.LOW_RAM_DEVICE, lowRam.reason)
+
+        val powerSave = AetherGlassTokens.diagnosePipeline(35, RenderQualityMode.HIGH, false, true, false, false)
+        assertEquals(GlassFallbackReason.POWER_SAVE_MODE, powerSave.reason)
+
+        val swRenderer = AetherGlassTokens.diagnosePipeline(35, RenderQualityMode.HIGH, false, false, false, true)
+        assertEquals(GlassFallbackReason.SOFTWARE_RENDERER, swRenderer.reason)
+
+        val reduceMotion = AetherGlassTokens.diagnosePipeline(35, RenderQualityMode.HIGH, false, false, true, false)
+        assertEquals(LiquidGlassTier.RENDER_EFFECT_BLUR, reduceMotion.tier)
+        assertEquals(GlassFallbackReason.REDUCE_MOTION, reduceMotion.reason)
+
+        val userBalanced = AetherGlassTokens.diagnosePipeline(35, RenderQualityMode.BALANCED, false, false, false, false)
+        assertEquals(GlassFallbackReason.USER_QUALITY_MODE, userBalanced.reason)
+
+        val shaderFail = AetherGlassTokens.diagnosePipeline(
+            sdkInt = 35,
+            mode = RenderQualityMode.HIGH,
+            isLowRamDevice = false,
+            isPowerSaveMode = false,
+            isReduceMotion = false,
+            isSoftwareRenderer = false,
+            shaderInitFailed = true,
+        )
+        assertEquals(LiquidGlassTier.RENDER_EFFECT_BLUR, shaderFail.tier)
+        assertEquals(GlassFallbackReason.SHADER_INIT_FAILED, shaderFail.reason)
+        assertFalse(shaderFail.usesAgslRefraction)
+    }
 
     @Test
     fun resolvesGlassTierBySdkRenderTierAndReduceMotion() {

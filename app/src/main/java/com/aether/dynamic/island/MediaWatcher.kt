@@ -356,6 +356,7 @@ class MediaWatcher(private val context: Context) {
                 isLiked = isLiked,
                 outputDeviceName = output.name,
                 outputDeviceType = output.type,
+                lastUpdatedElapsedMs = android.os.SystemClock.elapsedRealtime(),
             )
         )
     }

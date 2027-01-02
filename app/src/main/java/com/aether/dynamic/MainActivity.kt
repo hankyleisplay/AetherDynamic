@@ -135,14 +135,25 @@ import com.aether.dynamic.ui.DashboardStatusSummaryCard
 import com.aether.dynamic.ui.LiquidGlassButton
 import com.aether.dynamic.ui.LiquidGlassButtonVariant
 import com.aether.dynamic.ui.LocalAdaptiveLayout
+import com.aether.dynamic.ui.LiquidGlassTier
+import com.aether.dynamic.ui.LiquidGlassBackdropSource
+import com.aether.dynamic.ui.LocalGlassBackdropState
 import com.aether.dynamic.ui.LocalGlassLightShift
+import com.aether.dynamic.ui.LocalLiquidGlassTier
+import com.aether.dynamic.ui.rememberLiquidGlassBackdropState
 import com.aether.dynamic.ui.NavigationChrome
 import com.aether.dynamic.ui.NavigationSidebarMode
 import com.aether.dynamic.ui.NavigationSidebarPrefs
+import com.aether.dynamic.ui.MaterialDebugLabScreen
 import com.aether.dynamic.ui.PermissionsScreen
 import com.aether.dynamic.ui.LiquidGlassChip
 import com.aether.dynamic.ui.LiquidGlassChipRow
 import com.aether.dynamic.ui.NavTabSpec
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -263,8 +274,10 @@ private fun ControlCenterApp() {
 
     var currentTab by remember { mutableStateOf(ControlTab.HOME) }
     var showPermissionsScreen by remember { mutableStateOf(false) }
+    var showMaterialLab by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     BackHandler(enabled = showPermissionsScreen) { showPermissionsScreen = false }
+    BackHandler(enabled = showMaterialLab) { showMaterialLab = false }
 
     LaunchedEffect(Unit) {
         hostView.post {
@@ -360,6 +373,25 @@ private fun ControlCenterApp() {
         )
     }
 
+    val coroutineScope = rememberCoroutineScope()
+    val sidebarMode by remember(context) {
+        NavigationSidebarPrefs.observeMode(context)
+    }.collectAsState(initial = NavigationSidebarMode.COMPACT)
+    var lastOpenSidebarMode by remember { mutableStateOf(NavigationSidebarMode.EXPANDED) }
+    LaunchedEffect(sidebarMode) {
+        if (sidebarMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = sidebarMode
+        }
+    }
+    val onSidebarModeChange: (NavigationSidebarMode) -> Unit = { nextMode ->
+        if (nextMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = nextMode
+        }
+        coroutineScope.launch {
+            NavigationSidebarPrefs.saveMode(context, nextMode)
+        }
+    }
+
     val tabContent: @Composable () -> Unit = {
         when (currentTab) {
             ControlTab.HOME -> HomeTab(
@@ -407,33 +439,17 @@ private fun ControlCenterApp() {
                 isCharging = isCharging,
                 perfProfile = perfProfile,
                 onUpdateSettings = ::updateSettings,
+                onOpenMaterialLab = { showMaterialLab = true },
             )
 
             ControlTab.BEHAVIOR -> BehaviorTab(
                 settings = settings,
                 strings = strings,
+                sidebarMode = sidebarMode,
                 onUpdateSettings = ::updateSettings,
                 onApplyImported = { imported -> updateSettings { imported.copy(enabled = it.enabled) } },
+                onApplySidebarMode = onSidebarModeChange,
             )
-        }
-    }
-
-    val coroutineScope = rememberCoroutineScope()
-    val sidebarMode by remember(context) {
-        NavigationSidebarPrefs.observeMode(context)
-    }.collectAsState(initial = NavigationSidebarMode.COMPACT)
-    var lastOpenSidebarMode by remember { mutableStateOf(NavigationSidebarMode.EXPANDED) }
-    LaunchedEffect(sidebarMode) {
-        if (sidebarMode != NavigationSidebarMode.COLLAPSED) {
-            lastOpenSidebarMode = sidebarMode
-        }
-    }
-    val onSidebarModeChange: (NavigationSidebarMode) -> Unit = { nextMode ->
-        if (nextMode != NavigationSidebarMode.COLLAPSED) {
-            lastOpenSidebarMode = nextMode
-        }
-        coroutineScope.launch {
-            NavigationSidebarPrefs.saveMode(context, nextMode)
         }
     }
 
@@ -444,7 +460,27 @@ private fun ControlCenterApp() {
                 AdaptiveLayoutSpec.resolve(maxWidth.value, maxHeight.value, fontScale, sidebarMode)
             }
             CompositionLocalProvider(LocalAdaptiveLayout provides layoutSpec) {
-                if (showPermissionsScreen) {
+                if (showMaterialLab) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding(),
+                    ) {
+                        MaterialDebugLabScreen(
+                            settings = settings,
+                            strings = strings,
+                            batteryPercent = if (battery >= 0) battery else 84,
+                            isCharging = isCharging,
+                            refreshRateHz = hz,
+                            isPowerSaveMode = powerSave,
+                            isReduceMotion = reduceMotion,
+                            isSoftwareRenderer = isSoftwareRenderer,
+                            onUpdateSettings = ::updateSettings,
+                            onBack = { showMaterialLab = false },
+                        )
+                    }
+                } else if (showPermissionsScreen) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -511,19 +547,50 @@ private fun ControlCenterApp() {
                         }
                     }
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .statusBarsPadding(),
-                        ) { tabContent() }
-                        LiquidGlassBottomBar(
-                            items = tabSpecs,
-                            selected = currentTab,
-                            onSelect = { currentTab = it },
-                            modifier = Modifier.navigationBarsPadding(),
-                        )
+                    val glassTier = LocalLiquidGlassTier.current
+                    val contentBackdrop = rememberLiquidGlassBackdropState()
+                    var backdropScrollSignal by remember { mutableFloatStateOf(0f) }
+                    val scrollConnection = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                if (consumed.y != 0f) {
+                                    backdropScrollSignal = (backdropScrollSignal + consumed.y * 0.002f) % 100f
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        LiquidGlassBackdropSource(
+                            state = contentBackdrop,
+                            enabled = glassTier != LiquidGlassTier.FROSTED_STATIC,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(scrollConnection),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding(),
+                            ) { tabContent() }
+                        }
+                        CompositionLocalProvider(
+                            LocalGlassBackdropState provides contentBackdrop,
+                            LocalGlassLightShift provides backdropScrollSignal,
+                        ) {
+                            LiquidGlassBottomBar(
+                                items = tabSpecs,
+                                selected = currentTab,
+                                onSelect = { currentTab = it },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding(),
+                            )
+                        }
                     }
                 }
             }
@@ -618,6 +685,7 @@ private fun HomeTab(
                                     endAtMillis = System.currentTimeMillis() + total,
                                     totalMs = total,
                                     label = strings.quickTimerLabel(mins),
+                                    endAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() + total,
                                 )
                             )
                             if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
@@ -681,6 +749,7 @@ private fun HomeTab(
                             endAtMillis = System.currentTimeMillis() + total,
                             totalMs = total,
                             label = strings.quickTimerLabel(5),
+                            endAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() + total,
                         )
                     )
                     if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
@@ -733,7 +802,12 @@ private fun HomeTab(
                     .fillMaxWidth()
                     .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
                     .verticalScroll(scrollState)
-                    .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+                    .padding(
+                        start = layout.horizontalPaddingDp.dp,
+                        end = layout.horizontalPaddingDp.dp,
+                        top = 14.dp,
+                        bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
             ) {
                 DashboardMasterHeader(
@@ -1263,7 +1337,12 @@ private fun AppsTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appsTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -1389,6 +1468,7 @@ private fun AppearanceTab(
     isCharging: Boolean,
     perfProfile: DevicePerformanceProfile,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
+    onOpenMaterialLab: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hostView = LocalView.current
@@ -1412,13 +1492,27 @@ private fun AppearanceTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appearanceTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
         ThemeModeCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
         RenderQualityCard(settings = settings, strings = strings, onUpdateSettings = onUpdateSettings)
+
+        LiquidGlassCard(title = strings.materialLabEntryTitle, subtitle = strings.materialLabEntryDesc) {
+            LiquidGlassButton(
+                text = strings.materialLabOpenButton,
+                onClick = onOpenMaterialLab,
+                variant = LiquidGlassButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         // 主題風格
         GlassCard(title = strings.themeCardTitle) {
@@ -1633,8 +1727,10 @@ private fun AppearanceTab(
 private fun BehaviorTab(
     settings: IslandSettings,
     strings: AppStrings,
+    sidebarMode: NavigationSidebarMode,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
     onApplyImported: (IslandSettings) -> Unit,
+    onApplySidebarMode: (NavigationSidebarMode) -> Unit,
 ) {
     val layout = AetherGlassTheme.layout
     val scrollState = rememberScrollState()
@@ -1646,7 +1742,12 @@ private fun BehaviorTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.behaviorTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -1728,7 +1829,12 @@ private fun BehaviorTab(
             }
         }
 
-        BackupCard(strings = strings, onApplyImported = onApplyImported)
+        BackupCard(
+            strings = strings,
+            sidebarMode = sidebarMode,
+            onApplyImported = onApplyImported,
+            onApplySidebarMode = onApplySidebarMode,
+        )
 
         UpdateSection(strings = strings)
 

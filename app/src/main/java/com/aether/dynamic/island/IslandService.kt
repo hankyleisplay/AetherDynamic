@@ -25,6 +25,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -53,6 +54,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -106,7 +111,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
     private var lastBatteryPercent: Int = -1
     private var lastRingerMode: Int? = null
     private var timerDoneFiredFor: Long = 0L
-    private var expandedSinceMillis: Long = 0L
+    private var expandedSinceElapsedMs: Long = 0L
     private var isScreenInteractive: Boolean = true
     private var lastLanguage: AppLanguage? = null
 
@@ -115,16 +120,21 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
+                    expandedSinceElapsedMs = 0L
                     IslandBus.setScreenInteractive(false)
                     IslandBus.resetTransientAndSessionState()
                     overlayController?.setVisible(false)
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = true
+                    val now = System.currentTimeMillis()
+                    _sharedNowMillis.value = now
                     IslandBus.setScreenInteractive(true)
                     refreshPerformanceMetrics()
                     refreshVisibility()
+                    mediaWatcher?.refreshNow()
                     DynamicNotificationListener.syncActiveNotifications()
+                    IslandBus.bumpDeadlineEpoch()
                 }
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     refreshPerformanceMetrics()
@@ -226,7 +236,7 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         refreshVisibility()
         runCatching { DynamicNotificationListener.syncActiveNotifications() }
         observeSettings()
-        startTicker()
+        startPowerScheduler()
     }
 
     private fun observeSettings() {
@@ -616,92 +626,131 @@ class IslandService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedState
         )
     }
 
-    // ---------- 自適應節流 Ticker ----------
+    // ---------- Power Engine 2.0：事件驅動精準截止時間排程 ----------
 
-    private fun startTicker() {
+    private fun startPowerScheduler() {
         tickJob?.cancel()
         tickJob = scope.launch {
-            while (isActive) {
-                val now = System.currentTimeMillis()
-                _sharedNowMillis.value = now
+            val wakeTriggers = merge(
+                IslandBus.settings.map { },
+                IslandBus.isScreenInteractive.map { },
+                IslandBus.timer.map { },
+                IslandBus.systemEvent.map { },
+                IslandBus.notifications.map { },
+                IslandBus.media.map { },
+                IslandBus.expanded.map { },
+                IslandBus.quickReplyKey.map { },
+                IslandBus.manualCollapsedAutoKey.map { },
+                IslandBus.accessibilityActive.map { },
+            ).onStart { emit(Unit) }
 
-                if (!IslandBus.settings.value.enabled) {
-                    stopNow()
-                    break
-                }
-                if (!Settings.canDrawOverlays(this@IslandService) &&
-                    !IslandBus.accessibilityActive.value &&
-                    !IslandAccessibilityService.isEnabled(this@IslandService)
-                ) {
-                    stopNow()
-                    break
-                }
-
-                if (isScreenInteractive) {
-                    refreshVisibility()
+            wakeTriggers.collectLatest {
+                while (isActive) {
                     val settings = IslandBus.settings.value
-
-                    if (settings.musicEnabled) {
-                        mediaWatcher?.poll()
-                    } else if (IslandBus.media.value != null) {
-                        IslandBus.setMedia(null)
+                    if (!settings.enabled) {
+                        stopNow()
+                        return@collectLatest
+                    }
+                    if (!Settings.canDrawOverlays(this@IslandService) &&
+                        !IslandBus.accessibilityActive.value &&
+                        !IslandAccessibilityService.isEnabled(this@IslandService)
+                    ) {
+                        stopNow()
+                        return@collectLatest
                     }
 
-                    // 清除過期的系統短暫事件
-                    val sys = IslandBus.systemEvent.value
-                    if (sys != null && now >= sys.expiresAtMillis) {
-                        IslandBus.clearSystemEvent()
+                    val nowWall = System.currentTimeMillis()
+                    val nowElapsed = SystemClock.elapsedRealtime()
+                    var deadlineMutated = false
+
+                    // 內建計時器到期（使用單調時鐘；息屏時仍精準觸發鬧鈴與狀態同步）
+                    val timer = IslandBus.timer.value
+                    if (PowerScheduleCoordinator.isTimerExpired(timer, nowWall, nowElapsed)) {
+                        val timerKey = if (timer.endAtElapsedRealtimeMs > 0L) {
+                            timer.endAtElapsedRealtimeMs
+                        } else {
+                            timer.endAtMillis
+                        }
+                        if (timerKey > 0L && timerDoneFiredFor != timerKey) {
+                            timerDoneFiredFor = timerKey
+                            val doneLabel = timer.label
+                            IslandBus.setTimer(TimerState())
+                            IslandBus.postSystemEvent(
+                                SystemEvent.TimerDone(
+                                    label = doneLabel,
+                                    expiresAtMillis = nowWall + 6_500L,
+                                ),
+                            )
+                            vibrateAlarm()
+                            deadlineMutated = true
+                        }
                     }
 
-                    // 展開逾時自動收合（Quick Reply 輸入中暫停計時）
-                    val isExp = IslandBus.expanded.value
-                    if (isExp && IslandBus.quickReplyKey.value == null && settings.autoCollapseSeconds > 0) {
-                        if (expandedSinceMillis == 0L) {
-                            expandedSinceMillis = now
-                        } else if (now - expandedSinceMillis >= settings.autoCollapseSeconds * 1_000L) {
-                            IslandBus.setExpanded(false)
-                            expandedSinceMillis = 0L
+                    val interactive = isScreenInteractive && IslandBus.isScreenInteractive.value
+                    if (interactive) {
+                        if (!settings.musicEnabled && IslandBus.media.value != null) {
+                            IslandBus.setMedia(null)
+                        }
+
+                        // 清除已過期的系統短暫事件
+                        val sys = IslandBus.systemEvent.value
+                        if (sys != null && nowWall >= sys.expiresAtMillis) {
+                            IslandBus.clearSystemEvent()
+                            deadlineMutated = true
+                        }
+
+                        // 展開逾時自動收合（使用單調時鐘；Quick Reply 輸入中暫停計時）
+                        val isExp = IslandBus.expanded.value
+                        if (isExp && IslandBus.quickReplyKey.value == null && settings.autoCollapseSeconds > 0) {
+                            if (expandedSinceElapsedMs == 0L) {
+                                expandedSinceElapsedMs = nowElapsed
+                            } else if (nowElapsed - expandedSinceElapsedMs >= settings.autoCollapseSeconds * 1_000L) {
+                                IslandBus.setExpanded(false)
+                                expandedSinceElapsedMs = 0L
+                                deadlineMutated = true
+                            }
+                        } else {
+                            expandedSinceElapsedMs = 0L
                         }
                     } else {
-                        expandedSinceMillis = 0L
+                        expandedSinceElapsedMs = 0L
                     }
 
-                    // 內建計時器到期震動與通知
-                    val timer = IslandBus.timer.value
-                    if (!timer.isPaused && timer.endAtMillis in 1..now && timerDoneFiredFor != timer.endAtMillis) {
-                        timerDoneFiredFor = timer.endAtMillis
-                        val doneLabel = timer.label
-                        IslandBus.setTimer(TimerState())
-                        IslandBus.postSystemEvent(
-                            SystemEvent.TimerDone(
-                                label = doneLabel,
-                                expiresAtMillis = now + 6_500L,
-                            )
-                        )
-                        vibrateAlarm()
+                    if (deadlineMutated) {
+                        _sharedNowMillis.value = nowWall
+                        IslandBus.bumpDeadlineEpoch()
                     }
-                }
 
-                val fastTick = isScreenInteractive && (
-                    IslandBus.expanded.value ||
-                        (IslandBus.timer.value.running && !IslandBus.timer.value.isPaused) ||
-                        IslandBus.notifications.value.any {
-                            it.kind == ActivityKind.CALL ||
-                                it.kind == ActivityKind.RECORDING ||
-                                (it.kind == ActivityKind.TIMER && !it.isPaused)
+                    val decision = PowerScheduleCoordinator.computeNextWake(
+                        PowerScheduleInput(
+                            isScreenInteractive = interactive,
+                            nowWallMs = nowWall,
+                            nowElapsedMs = nowElapsed,
+                            timer = IslandBus.timer.value,
+                            systemEvent = IslandBus.systemEvent.value,
+                            notifications = IslandBus.notifications.value,
+                            media = IslandBus.media.value,
+                            musicEnabled = settings.musicEnabled,
+                            expanded = IslandBus.expanded.value,
+                            expandedSinceElapsedMs = expandedSinceElapsedMs,
+                            quickReplyOpen = IslandBus.quickReplyKey.value != null,
+                            autoCollapseSeconds = settings.autoCollapseSeconds,
+                            manualCollapsedAutoKey = IslandBus.manualCollapsedAutoKey.value,
+                        ),
+                    )
+                    val delayMs = decision.nextDelayMs ?: return@collectLatest
+                    delay(delayMs.coerceAtLeast(16L))
+
+                    if (decision.shouldPollMedia) {
+                        if (isScreenInteractive && IslandBus.settings.value.musicEnabled) {
+                            mediaWatcher?.poll()
                         }
-                    )
-                val hasPassiveActivity = isScreenInteractive && (
-                    IslandBus.media.value != null ||
-                        IslandBus.notifications.value.isNotEmpty() ||
-                        IslandBus.systemEvent.value != null
-                    )
-                val delayMs = when {
-                    fastTick -> 500L
-                    hasPassiveActivity -> 1_000L
-                    else -> 1_500L
+                    } else {
+                        // 截止時間已到達（例如通知到期或自動展開結束），通知訂閱者重算一次
+                        _sharedNowMillis.value = System.currentTimeMillis()
+                        IslandBus.bumpDeadlineEpoch()
+                    }
                 }
-                delay(delayMs)
             }
         }
     }

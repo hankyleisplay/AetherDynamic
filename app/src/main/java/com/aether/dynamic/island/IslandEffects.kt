@@ -60,49 +60,26 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 依使用者選擇的物理曲線回傳流體彈簧動畫規格 */
+/** 依使用者選擇的物理曲線回傳流體彈簧動畫規格（統一委派至 IslandMotionEngine 3.0） */
 fun <T> islandSpringSpec(
     style: AnimationStyle,
     stiffnessScale: Float = 1f,
-): SpringSpec<T> {
-    val s = stiffnessScale.coerceIn(0.9f, 1.25f)
-    return when (style) {
-        AnimationStyle.FLUID_SPRING -> spring(
-            dampingRatio = 0.72f,
-            stiffness = 300f * s,
-        )
-        AnimationStyle.ELASTIC_JELLY -> spring(
-            dampingRatio = 0.62f,
-            stiffness = 285f * s,
-        )
-        AnimationStyle.SNAPPY -> spring(
-            dampingRatio = 0.92f,
-            stiffness = 560f * s,
-        )
-    }
-}
+): SpringSpec<T> = IslandMotionEngine.springSpec(
+    style = style,
+    kind = IslandMotionTransitionKind.ACTIVITY_MORPH,
+    stiffnessScale = stiffnessScale,
+)
 
 /** 展開 / 收合非對稱彈簧：收合採高阻尼平滑收攏，避免 animateContentSize 過衝裁切膠囊內容 */
 fun <T> islandMorphSpringSpec(
     style: AnimationStyle,
     expanding: Boolean,
     stiffnessScale: Float = 1f,
-): SpringSpec<T> {
-    val s = stiffnessScale.coerceIn(0.9f, 1.25f)
-    return if (expanding) {
-        when (style) {
-            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.78f, stiffness = 360f * s)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.70f, stiffness = 300f * s)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.90f, stiffness = 540f * s)
-        }
-    } else {
-        when (style) {
-            AnimationStyle.FLUID_SPRING -> spring(dampingRatio = 0.90f, stiffness = 380f * s)
-            AnimationStyle.ELASTIC_JELLY -> spring(dampingRatio = 0.84f, stiffness = 300f * s)
-            AnimationStyle.SNAPPY -> spring(dampingRatio = 0.96f, stiffness = 560f * s)
-        }
-    }
-}
+): SpringSpec<T> = IslandMotionEngine.springSpec(
+    style = style,
+    kind = if (expanding) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
+    stiffnessScale = stiffnessScale,
+)
 
 /** 計算膠囊底色、鏡面邊框與內部微光強度組合 */
 data class IslandVisualPalette(
@@ -675,11 +652,12 @@ fun <T> islandTransitionSpec(
     expanding: Boolean,
     stiffnessScale: Float = 1f,
     reduceMotion: Boolean = false,
-): androidx.compose.animation.core.FiniteAnimationSpec<T> = if (reduceMotion) {
-    snap()
-} else {
-    islandMorphSpringSpec(style, expanding = expanding, stiffnessScale = stiffnessScale)
-}
+): androidx.compose.animation.core.FiniteAnimationSpec<T> = IslandMotionEngine.animationSpec(
+    style = style,
+    kind = if (expanding) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
+    stiffnessScale = stiffnessScale,
+    reduceMotion = reduceMotion,
+)
 
 /**
  * 柔焦切換容器：支援中斷重新定向與系統減少動畫模式。
@@ -696,6 +674,7 @@ fun IslandContentTransition(
     reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val tuning = LocalIslandMotionTuning.current
     val progress = remember { Animatable(1f) }
     LaunchedEffect(contentKey, reduceMotion) {
         if (reduceMotion) {
@@ -708,10 +687,12 @@ fun IslandContentTransition(
         }
         progress.animateTo(
             1f,
-            animationSpec = islandMorphSpringSpec(
-                animationStyle,
-                expanding = expanding,
+            animationSpec = IslandMotionEngine.animationSpec(
+                style = animationStyle,
+                kind = if (expanding) IslandMotionTransitionKind.EXPAND else IslandMotionTransitionKind.COLLAPSE,
                 stiffnessScale = stiffnessScale,
+                reduceMotion = reduceMotion,
+                tuning = tuning,
             ),
         )
     }
@@ -900,7 +881,12 @@ fun LiquidWaveformSeekBar(
     )
     val thumbScale by animateFloatAsState(
         targetValue = if (isDragging) 1.28f else 1f,
-        animationSpec = islandSpringSpec(AnimationStyle.SNAPPY),
+        animationSpec = IslandMotionEngine.animationSpec(
+            style = AnimationStyle.SNAPPY,
+            kind = IslandMotionTransitionKind.PRESS,
+            reduceMotion = !allowMotion,
+            tuning = LocalIslandMotionTuning.current,
+        ),
         label = "waveformThumbScale",
     )
 
