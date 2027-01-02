@@ -373,6 +373,25 @@ private fun ControlCenterApp() {
         )
     }
 
+    val coroutineScope = rememberCoroutineScope()
+    val sidebarMode by remember(context) {
+        NavigationSidebarPrefs.observeMode(context)
+    }.collectAsState(initial = NavigationSidebarMode.COMPACT)
+    var lastOpenSidebarMode by remember { mutableStateOf(NavigationSidebarMode.EXPANDED) }
+    LaunchedEffect(sidebarMode) {
+        if (sidebarMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = sidebarMode
+        }
+    }
+    val onSidebarModeChange: (NavigationSidebarMode) -> Unit = { nextMode ->
+        if (nextMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = nextMode
+        }
+        coroutineScope.launch {
+            NavigationSidebarPrefs.saveMode(context, nextMode)
+        }
+    }
+
     val tabContent: @Composable () -> Unit = {
         when (currentTab) {
             ControlTab.HOME -> HomeTab(
@@ -426,28 +445,11 @@ private fun ControlCenterApp() {
             ControlTab.BEHAVIOR -> BehaviorTab(
                 settings = settings,
                 strings = strings,
+                sidebarMode = sidebarMode,
                 onUpdateSettings = ::updateSettings,
                 onApplyImported = { imported -> updateSettings { imported.copy(enabled = it.enabled) } },
+                onApplySidebarMode = onSidebarModeChange,
             )
-        }
-    }
-
-    val coroutineScope = rememberCoroutineScope()
-    val sidebarMode by remember(context) {
-        NavigationSidebarPrefs.observeMode(context)
-    }.collectAsState(initial = NavigationSidebarMode.COMPACT)
-    var lastOpenSidebarMode by remember { mutableStateOf(NavigationSidebarMode.EXPANDED) }
-    LaunchedEffect(sidebarMode) {
-        if (sidebarMode != NavigationSidebarMode.COLLAPSED) {
-            lastOpenSidebarMode = sidebarMode
-        }
-    }
-    val onSidebarModeChange: (NavigationSidebarMode) -> Unit = { nextMode ->
-        if (nextMode != NavigationSidebarMode.COLLAPSED) {
-            lastOpenSidebarMode = nextMode
-        }
-        coroutineScope.launch {
-            NavigationSidebarPrefs.saveMode(context, nextMode)
         }
     }
 
@@ -1725,8 +1727,10 @@ private fun AppearanceTab(
 private fun BehaviorTab(
     settings: IslandSettings,
     strings: AppStrings,
+    sidebarMode: NavigationSidebarMode,
     onUpdateSettings: ((IslandSettings) -> IslandSettings) -> Unit,
     onApplyImported: (IslandSettings) -> Unit,
+    onApplySidebarMode: (NavigationSidebarMode) -> Unit,
 ) {
     val layout = AetherGlassTheme.layout
     val scrollState = rememberScrollState()
@@ -1825,7 +1829,12 @@ private fun BehaviorTab(
             }
         }
 
-        BackupCard(strings = strings, onApplyImported = onApplyImported)
+        BackupCard(
+            strings = strings,
+            sidebarMode = sidebarMode,
+            onApplyImported = onApplyImported,
+            onApplySidebarMode = onApplySidebarMode,
+        )
 
         UpdateSection(strings = strings)
 

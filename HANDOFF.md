@@ -1,84 +1,85 @@
-# HANDOFF — AetherDynamic Liquid Glass 2.1 Final Polish
+# HANDOFF — AetherDynamic v0.5.0 (Aether Glass Evolution)
 
-- **Branch**: `main` (`425aabe`, PR #5 merged from `feat/liquid-glass-2-1-polish`)
-- **Status**: **PR #5 merged into `main` (`425aabe`)** and releasing **`v0.4.1` (`versionCode = 18`)**. All `main` CI jobs (Unit Tests, Signed Release APK, Android 15 Emulator Smoke Test) passed (`53282235387`).
-- **Prior release**: PR #4 merged (`022e5d4`) and `v0.4.0` published with passing CI (`53135928315`).
-- **Constraints honored**: Zero signing/Secrets/manifest/LICENSE edits, zero WebView, zero ads/paywalls/tracking, zero unauthorized cross-app screen capture, brand-neutral UI/docs/comments, zero drawn substitute brand icons.
+- **Branch**: `feat/v0-5-0-aether-glass-evolution` (branched from `main` at `5e566d1`, `v0.4.1` / `versionCode = 18`)
+- **Target Version**: `v0.5.0` (`versionCode = 19`, `versionName = "0.5.0"`)
+- **Status**: Implementation complete across 6 phased commits; ready for Pull Request review against `main`. **Not merged to `main` and no Release published.**
+- **License**: No `LICENSE` file exists in the repository. Per project rules, none was created — please confirm desired open-source license (e.g., MIT, Apache-2.0, GPL-3.0).
+- **Hard constraints honored**: Zero WebView/HTML/CSS UI faking, zero ads/trackers/paywalls, zero formal signing/secret changes, zero debug-key fallback, zero unauthorized cross-app screen capture (`MediaProjection`, Accessibility screenshots, root, hidden APIs), brand-neutral UI/docs/new code.
 
-## 1. P0 — Landscape Overlay Fix (Samsung Galaxy Tab A9+)
+---
 
-Real-device report on **Samsung Galaxy Tab A9+** after `v0.4.0`:
-- Portrait works → Landscape disappears → Portrait auto-recovers.
+## 1. Architecture Summary (6 Phased Commits)
 
-### Proven Root Cause
-- Prior versions (`<= v0.3.1`) defaulted `IslandSettings.hideInLandscape = true`, so `Prefs.save()` wrote `"hideInLandscape" = true` into `aether_dynamic_prefs`.
-- `v0.4.0` only changed the fallback default when the key was absent (`p.getBoolean("hideInLandscape", false)`). Upgraded Tab A9+ installations therefore still loaded the persisted `true` value, hiding the overlay on every landscape rotation and restoring on portrait.
-- Additionally, manual `horizontalOffsetDp` was not clamped across narrow split-screen/landscape viewports, and expanded `topOffsetDp` could drop to `2dp` on bezel tablets (`statusBarHeightDp = 28`).
-- Game Mode was verified to be completely independent of orientation (`IslandEngine` checks `foregroundGameActive || manualGameModeActive`, never `isLandscape`).
+### Commit 1 (`8cbc5a7`) — P0: Power Engine 2.0
+- **[`PowerScheduleCoordinator.kt`](app/src/main/java/com/aether/dynamic/island/PowerScheduleCoordinator.kt)**: Pure JVM scheduler computing the next exact wake delay. Returns `null` (zero polling) when screen is off or idle. Uses monotonic `elapsedRealtime()` for timer expiry and filters strictly future wall-clock timestamps (`> nowWallMs`) so already-expired notifications sitting in `IslandBus.notifications` never trigger a busy loop.
+- **[`IslandLiveClockLeaves.kt`](app/src/main/java/com/aether/dynamic/island/IslandLiveClockLeaves.kt)**: Leaf Composables (`LiveClockText`, `LiveDateText`, `LiveRelativeTimeText`, `LiveElapsedText`, `LiveCountdownLeafText`, `LiveTimerProgressRing`, `rememberLiveMusicPositionMs`) isolating per-second/per-frame ticks from the outer `IslandCapsule`.
+- **[`IslandState.kt`](app/src/main/java/com/aether/dynamic/island/IslandState.kt)**, **[`MediaWatcher.kt`](app/src/main/java/com/aether/dynamic/island/MediaWatcher.kt)**, **[`IslandService.kt`](app/src/main/java/com/aether/dynamic/island/IslandService.kt)**, **[`IslandOverlayController.kt`](app/src/main/java/com/aether/dynamic/island/IslandOverlayController.kt)**, **[`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt)**, **[`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt)**: Replaced periodic `startTicker()` / 1500ms `nowMillisFlow` with `collectLatest` deadline scheduling (`IslandBus.deadlineEpoch`), immediate sync on `ACTION_SCREEN_ON` / `USER_PRESENT`, monotonic `TimerState.endAtElapsedRealtimeMs` / `MediaState.lastUpdatedElapsedMs` / `expandedSinceElapsedMs`, and `useLiveLeafClocks = true`.
 
-### Implemented Fix (`131dc33`)
-- [`OverlayRotationCoordinator.kt`](app/src/main/java/com/aether/dynamic/island/OverlayRotationCoordinator.kt):
-  - Added `PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN = 2` and `migrateHideInLandscape(storedSchemaVersion, storedHideInLandscape)`.
-  - Added `clampHorizontalOffsetDp(horizontalOffsetDp, screenWidthDp, capsuleWidthDp)` and `resolveSafeTopOffsetDp(userTopOffsetDp, statusBarHeightDp, cutoutBottomDp, expanded, fillStatusBarGap)`.
-- [`IslandState.kt`](app/src/main/java/com/aether/dynamic/island/IslandState.kt): `Prefs.load()` reads `prefSchemaVersion` (default `1`), migrates `< 2` to `hideInLandscape = false` once, writes `prefSchemaVersion = 2`, and `Prefs.save()` always persists `prefSchemaVersion = 2` so future user toggles are honored.
-- [`ExpandedIslandMetrics.kt`](app/src/main/java/com/aether/dynamic/island/ExpandedIslandMetrics.kt) & [`IslandOverlayController.kt`](app/src/main/java/com/aether/dynamic/island/IslandOverlayController.kt):
-  - Routed expanded `topOffsetDp` and `animatedTopOffset` through `resolveSafeTopOffsetDp(...)` (`>= 12dp` breathing clearance on bezel tablets without top cutout; `>= maxOf(userTopOffsetDp, 10)` when a top cutout is present).
-  - Clamped `horizontalOffsetDp` in both `composeView` and `buildProxyLayoutParams`.
-  - Added concise privacy-safe `Log.d("AetherOverlay", ...)` diagnostics on rotation/display-change, visibility flips, and window reattach (never logs notification text, titles, or package names).
-- [`AppStrings.kt`](app/src/main/java/com/aether/dynamic/ui/AppStrings.kt): Updated bilingual `hideLandscapeTitle` / `hideLandscapeDesc` to explicitly state off-by-default and auto-restore in portrait.
+### Commit 2 (`2a56c6b`) — P1: Motion Engine 3.0
+- **[`IslandMotionEngine.kt`](app/src/main/java/com/aether/dynamic/island/IslandMotionEngine.kt)**: Added `MotionTuningOverrides`, `LocalIslandMotionTuning`, `springParams(..., tuning)`, `springSpec`, `animationSpec(..., tuning)`, `estimatedSettleMs`, `targetPhaseFor`, and `PhaseTransitionTracker.transitionCount`.
+- **[`IslandEffects.kt`](app/src/main/java/com/aether/dynamic/island/IslandEffects.kt)**, **[`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt)**, **[`IslandOverlayController.kt`](app/src/main/java/com/aether/dynamic/island/IslandOverlayController.kt)**: Delegated `islandSpringSpec`, `islandMorphSpringSpec`, `islandTransitionSpec`, `IslandContentTransition`, waveform thumb spring, and `overlayTopOffset` to `IslandMotionEngine`; wired live `PhaseTransitionTracker` inside `IslandCapsule` forwarding `IslandBus.observedPhase` with stale-token protection and Reduce Motion support.
 
-## 2. P1 — Liquid Glass 2.1 Final Polish (`dcc1d54`)
-- **Restrained Optical Halo**:
-  - [`Theme.kt`](app/src/main/java/com/aether/dynamic/ui/Theme.kt): Dialed down `glassBorderTop`, `glassSpecularTop`, and `navBarBorder` across `DarkGlassPalette` and `LightGlassPalette`; brightened `AetherPurple` to `0xFFC978FF`.
-  - [`LiquidGlassEngine.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlassEngine.kt): Lowered AGSL `rimAlpha` / `lineAlpha` / `glazeAlpha` and alpha clamp (`0.30`), tightened `borderWidth` (`0.65 / 0.75 / 0.85 / 0.90.dp`), and added subtle inner bottom-edge shading in both `FROSTED_STATIC` and non-AGSL `RENDER_EFFECT_BLUR` paths.
-- **Dark-Surface Accent Contrast**:
-  - [`AetherDesignSystem.kt`](app/src/main/java/com/aether/dynamic/ui/AetherDesignSystem.kt): Added pure JVM-testable `ensureDarkSurfaceTextArgb(...)` / `ensureDarkSurfaceTextColor(...)` lifting dark purples/navies to relative luminance `>= 0.36f`.
-  - Applied in [`DynamicNotificationListener.kt`](app/src/main/java/com/aether/dynamic/notify/DynamicNotificationListener.kt) (`notification.color`) and [`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt) (`NotificationExpanded`, `DownloadExpanded`, `PersistentActivityExpanded`, `DualActivityExpandedHeader`, pager dots).
-- **Expanded Content & Switcher Readability** ([`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt)):
-  - Boosted notification Reply/standard action pill contrast and `ActionPillButton` (`14dp x 8dp` padding, `13.5.sp`).
-  - Restructured `MusicExpanded` (`56.dp` artwork, `11.dp` gap, Row 1 = 2-line `media.title` + compact `IslandWaveform`, Row 2 = `artist · appLabel` + audio output pill + `flanking.extra`) so long song titles no longer truncate prematurely.
-  - Upgraded `DualActivityExpandedHeader` to a segmented glass trough honoring Reduce Motion, and refined >2-item pager dots (`4.dp` height, `18/5.dp` width) with a tabular `x/y` indicator.
+### Commit 3 (`56018b6`) — P2: Native Liquid Glass 3.0
+- **[`LiquidGlassMaterialConfig.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlassMaterialConfig.kt)**: All 10 tunable optical/spring parameters with non-finite/range clamping, `LocalLiquidGlassConfig`, `GlassFallbackReason`, and `GlassPipelineDiagnostics`.
+- **[`LiquidGlassBackdropHost.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlassBackdropHost.kt)**: Pure-GPU `rememberGraphicsLayer()` (`RenderNode`) backdrop host (`LiquidGlassBackdropState`, `LocalGlassBackdropState`, `LiquidGlassBackdropSource`). Zero `Bitmap` allocations, zero GPU→CPU pixel readbacks, non-recursive recording (`@Volatile` flags).
+- **[`LiquidGlassEngine.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlassEngine.kt)**, **[`AetherDesignSystem.kt`](app/src/main/java/com/aether/dynamic/ui/AetherDesignSystem.kt)**, **[`LiquidGlass.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlass.kt)**, **[`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt)**: Implemented `LIQUID_GLASS_REFRACTION_AGSL` (`uniform shader uBackdrop`) chained after Gaussian blur via `RenderEffect.createChainEffect(refractEffect, blurEffect)` on Layer 1 strictly behind unblurred `content()`. Phone layout wraps `tabContent()` in `LiquidGlassBackdropSource` with `nestedScroll` invalidation behind overlaid `LiquidGlassBottomBar` (with `96.dp` bottom clearance).
 
-## 3. P3 — Collapsible Navigation Sidebar (DataStore) & Launcher App Icon Sync (`3686441`)
-- **Jetpack DataStore Persistence**: Added `androidx.datastore:datastore-preferences:1.1.7` (`gradle/libs.versions.toml`, `app/build.gradle.kts`).
-- [`NavigationSidebarState.kt`](app/src/main/java/com/aether/dynamic/ui/NavigationSidebarState.kt):
-  - `NavigationSidebarMode { EXPANDED, COMPACT, COLLAPSED }`.
-  - Pure JVM-testable `NavigationSidebarSpec` (`212dp / 76dp / 0dp` widths, `collapseStep`, `expandStep`, `cycleMode`, `parseMode` defaulting to `COMPACT`).
-  - `NavigationSidebarPrefs` persisting mode in `aether_navigation_prefs` DataStore Preferences across app restarts.
-- [`AdaptiveLayout.kt`](app/src/main/java/com/aether/dynamic/ui/AdaptiveLayout.kt): Reclaims full window width (`railWidth = 0f`, `gutter = 0f`) when `COLLAPSED` and raises `maxSingleColumnWidthDp` (`860f`) and `maxTwoColumnWidthDp` (`1320f`).
-- [`LiquidGlass.kt`](app/src/main/java/com/aether/dynamic/ui/LiquidGlass.kt) & [`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt):
-  - Replaced the fixed drawn-emblem rail with `LiquidGlassNavigationSidebar` (spring-animated width, `clipToBounds`, 44dp+ bottom mode buttons, bilingual accessibility descriptions, Reduce Motion support).
-  - Added floating `LiquidGlassSidebarExpandHandle` rendered inside a clean `AnimatedVisibility` top row when `COLLAPSED` so cards are never overlapped.
-  - Preserved `tabContent()` in the exact same `Box(Modifier.weight(1f).fillMaxSize())` slot across all 3 modes so active tab and scroll positions never reset.
-- [`LauncherAppIcon.kt`](app/src/main/java/com/aether/dynamic/ui/LauncherAppIcon.kt) & [`DashboardComponents.kt`](app/src/main/java/com/aether/dynamic/ui/DashboardComponents.kt):
-  - Loads the real installed icon via `PackageManager.getApplicationIcon(context.applicationInfo)` rendered at exact physical pixel size (supports Android Adaptive Icons and automatically tracks `AndroidManifest` & Build Variant icon changes).
-  - Shown at the top of `LiquidGlassNavigationSidebar` (when visible), inside `LiquidGlassSidebarExpandHandle` (when collapsed), and left of `"Aether Dynamic"` in `DashboardMasterHeader` on phones or collapsed tablet mode.
+### Commit 4 (`d467741`) — P3: Island Glass Engine & GPU Metaball Fusion
+- **[`IslandGlassRenderer.kt`](app/src/main/java/com/aether/dynamic/island/IslandGlassRenderer.kt)** & **[`IslandContent.kt`](app/src/main/java/com/aether/dynamic/island/IslandContent.kt)**:
+  - `IslandGlassBackend` + `resolveIslandGlassBackend` (checks API 33+, `performanceProfile.effectiveTier`, `!DevicePerformanceProfile.isSoftwareRendererDevice()`, and runtime shader-init guard).
+  - `ISLAND_CAPSULE_AGSL` → `IslandOpticalSurface` for main capsule and `SecondarySatelliteBubble` (independent top/bottom corner radii, SDF rim lighting, directional specular highlight).
+  - `ISLAND_ALBUM_ART_AGSL` → `Modifier.islandAlbumArtOpticalEffect` (legal optical lens sheen on own album artwork only).
+  - `ISLAND_METABALL_AGSL` → `IslandMetaballBridge` (`smin` smooth-union dual-activity fusion with automatic Canvas Bézier fallback).
 
-## 4. P2 — Verification Matrix (Honest Disclosure)
+### Commit 5 (`8102056`) — P4: Material Debug Lab
+- **[`MaterialDebugLabScreen.kt`](app/src/main/java/com/aether/dynamic/ui/MaterialDebugLabScreen.kt)**, **[`AppStrings.kt`](app/src/main/java/com/aether/dynamic/ui/AppStrings.kt)**, **[`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt)**:
+  - Entry card under **Style / 外觀** tab with `BackHandler`.
+  - Real `withFrameNanos` rolling 30-frame FPS & frame time ms readout (no fake metrics).
+  - Live `GlassPipelineDiagnostics` card + `RenderQualityMode` chips.
+  - `LiquidGlassBackdropSource` stage with Checkerboard / Gradient / Scrollable Content, v0.5 Real vs v0.4 Simulated toggle (side-by-side on wide layouts), 5-preset live `IslandCapsule` preview displaying `observedPhase`, all 10 sliders, and Reset Defaults.
 
-| Check | Status | Notes |
+### Commit 6 — P5 & P6: SettingsBackup v2, Lint Cleanup, Gradle Wrapper, Compose UI Tests, CI & Docs
+- **[`SettingsBackup.kt`](app/src/main/java/com/aether/dynamic/island/SettingsBackup.kt)**, **[`SettingsCards.kt`](app/src/main/java/com/aether/dynamic/ui/SettingsCards.kt)**, **[`MainActivity.kt`](app/src/main/java/com/aether/dynamic/MainActivity.kt)**: Upgraded to `SCHEMA_VERSION = 2` including `sidebarMode: NavigationSidebarMode?` with clean v1 upgrade (`null`, 0 warnings) and invalid-value warning.
+- **[`LauncherAppIcon.kt`](app/src/main/java/com/aether/dynamic/ui/LauncherAppIcon.kt)**: Resolved all 3 Lint cosmetic/KTX hints (`modifier` ordering, `createBitmap`, `LocalResources.current`).
+- **`app/build.gradle.kts` & `gradle/libs.versions.toml`**: Bumped `versionCode = 19`, `versionName = "0.5.0"`; added Compose UI & AndroidX test dependencies.
+- **`gradlew` / `gradlew.bat` / `gradle/wrapper/gradle-wrapper.jar`**: Added Gradle 8.13 Wrapper (matching existing `gradle-wrapper.properties`).
+- **[`MainActivityUiTest.kt`](app/src/androidTest/java/com/aether/dynamic/MainActivityUiTest.kt)** & **[`SidebarAndRotationUiTest.kt`](app/src/androidTest/java/com/aether/dynamic/SidebarAndRotationUiTest.kt)**: Compose UI instrumentation tests for dashboard controls, tabs, Material Debug Lab entry/exit, backup card, `IslandCapsule` phase transitions & landscape geometry, and 3-mode `LiquidGlassNavigationSidebar` cycling.
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)**: Switched to `./gradlew`, added `:app:lintDebug` (with HTML report artifact), `:app:assembleDebugAndroidTest`, and `am instrument` execution inside `emulator-smoke-test` (`push` / `workflow_dispatch`), keeping formal signing & secret gating unchanged.
+- Updated `README.md`, `CHANGELOG.md`, `docs/DEVELOPMENT_PROGRESS.md`, and `HANDOFF.md`.
+
+---
+
+## 2. Liquid Glass 3.0 Pipeline — Real Backdrop Sampling vs. Cross-App Optics
+
+| Surface | API 33+ Hardware GPU (`HIGH`) | API 31–32 or Shader Failure | API 29–30 / Eco / Battery Saver / Software GPU | Pixel Source |
+| --- | --- | --- | --- | --- |
+| In-app `LiquidGlassBackdropSource` cards, bottom bar & Material Lab | Real GPU `GraphicsLayer` (`RenderNode`) → `RenderEffect.createChainEffect(refractEffect, blurEffect)` using `LIQUID_GLASS_REFRACTION_AGSL` (`uniform shader uBackdrop`) | `RenderEffect` blur (`RENDER_EFFECT_BLUR`) without refraction shader | `FROSTED_STATIC` flat translucent surface + subtle rim | **Real app-owned background pixels** (strictly non-recursive, unblurred foreground) |
+| Cross-app floating `IslandCapsule` & `SecondarySatelliteBubble` | Analytical `ISLAND_CAPSULE_AGSL` SDF bevel, rim lighting & directional specular highlight | Canvas frosted optical gradient + rim highlight | Flat minimal surface / `FROSTED_STATIC` | **Analytical simulation only** — never reads other apps' pixels |
+| Expanded `MusicExpanded` album art | `ISLAND_ALBUM_ART_AGSL` subtle optical lens sheen | Standard clipped `Image` | Standard clipped `Image` | **Own album artwork pixels** from `MediaSession` |
+| Dual-activity liquid bridge | `ISLAND_METABALL_AGSL` GPU `smin` smooth-union | Canvas Bézier liquid bridge | Canvas Bézier liquid bridge | Geometry only |
+
+---
+
+## 3. Verification Matrix (Honest Status)
+
+| Check | Status | Actual Output |
 | --- | --- | --- |
-| Gradle `:app:testDebugUnitTest` | PASS | **116 tests, 0 failures, 0 errors, 0 skipped** across **19 suites** (+10 new tests: `OverlayRotationCoordinatorTest` +5, `LiquidGlassEngineTest` +1, `ExpandedIslandMetricsTest` +1, `NavigationSidebarTest` +3, `AppStringsTest` expanded). |
-| Gradle `:app:lintDebug` | PASS | **0 Errors**, 16 warnings (12 baseline dependency/SDK warnings + 1 DataStore newer-version hint + 3 minor cosmetic hints in `LauncherAppIcon.kt`). |
-| Gradle `:app:assembleDebug` | PASS | `app/build/outputs/apk/debug/app-debug.apk` (`61M`). |
-| `aapt2 dump permissions` | PASS | No unexpected permissions added (only standard AndroidX `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` merged alongside existing manifest permissions). |
-| Brand neutrality scan (`app/src/main/`) | PASS | Zero unauthorized brand wording; only the 4 pre-existing legacy preference migration keys remain in `IslandState.kt` and `SettingsBackup.kt`. |
-| PR GitHub Actions CI | Pending | Triggered upon opening PR against `main`. |
-| **Physical Samsung Galaxy Tab A9+ tests** | **NOT verified in VM** | No `/dev/kvm` or physical tablet hardware is attached to this cloud Linux VM. **No real-device FPS, GPU timing, or hardware screenshot claims are fabricated.** |
+| `./gradlew :app:testDebugUnitTest` | **PASS** | **134 tests, 0 failures, 0 errors, 0 skipped** across **20 suites** (`+18` vs `v0.4.1`) |
+| `./gradlew :app:lintDebug` | **PASS** | **0 Errors, 17 Warnings** (`AndroidGradlePluginVersion`: 2, `GradleDependency`: 9, `NewerVersionAvailable`: 3, `ObsoleteSdkInt`: 3; 0 hits in `LauncherAppIcon.kt`) |
+| `./gradlew :app:assembleDebug` | **PASS** | `app/build/outputs/apk/debug/app-debug.apk` (`61M`) |
+| `./gradlew :app:assembleDebugAndroidTest` | **PASS** | `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` (`2.4M`) |
+| `aapt2 dump permissions` | **PASS** | Zero unauthorized capture permissions; only manifest permissions + AndroidX receiver permission |
+| CI YAML validation | **PASS** | `YAML OK` |
+| Brand neutrality scan | **PASS** | 0 matches in `app/src/main/`, `app/src/androidTest/`, and `README.md` |
+| PR CI (`verify-and-test`) | Pending | Runs automatically once PR is opened |
+| Signed Release APK (`release-build`) | **CI-gated** | Runs on `push` to `main` / tag / `workflow_dispatch` (signing secrets never exposed on PRs) |
+| Android 15 Emulator smoke + Compose UI instrumentation run | **CI-gated / NOT run locally** | No `/dev/kvm` in this cloud VM; wired in `emulator-smoke-test` on `push` / `workflow_dispatch` |
+| Physical hardware verification (Galaxy Tab A9+ & phones) | **NOT verified** | No physical Android device attached; no real-device FPS, rotation, battery, or screenshot claims fabricated |
 
-### Physical Device Regression Checklist (Samsung Galaxy Tab A9+)
-- [ ] Upgrade directly from `v0.3.1` / `v0.4.0` → confirm `hideInLandscape` migrates to **off** and Dynamic Island renders in both `ROTATION_90` and `ROTATION_270`.
-- [ ] Toggle `hideInLandscape` **on** → hides in landscape, auto-restores in portrait, and persists across app restarts.
-- [ ] 20+ consecutive rotations while collapsed, expanded, music playing, and dual-activity active.
-- [ ] Verify Game Mode stays completely independent of orientation.
-- [ ] Verify sidebar `EXPANDED` / `COMPACT` / `COLLAPSED` switching, spring motion, scroll preservation, DataStore persistence after app restart, and launcher icon match on both sidebar and Dashboard header.
-
-## 5. Known Android Platform Limitations
-- Android isolates pixels rendered by other apps; cross-app Dynamic Island overlays use safe Fresnel-inspired rim lighting and subtle optical shading rather than unauthorized screen capture.
-- Physical device rotation timing and real Adaptive Icon masking vary slightly by OEM launcher/system theme; verify on target hardware after PR merge.
-
-## 6. Phased Commits on `feat/liquid-glass-2-1-polish`
-1. `131dc33` — `fix(landscape): migrate legacy hideInLandscape default and harden both landscape orientations`
-2. `dcc1d54` — `feat(ui): polish Liquid Glass 2.1 optics, purple contrast, and expanded music/switcher layouts`
-3. `3686441` — `feat(nav): add collapsible DataStore Liquid Glass sidebar and sync Launcher App Icon`
-4. Commit #4 — `docs: update HANDOFF for Liquid Glass 2.1 Final Polish`
+### Physical Device Validation Checklist (Post-Merge)
+- [ ] Screen-off idle power draw & timer expiry accuracy via `elapsedRealtime()` (confirm immediate sync on screen wake).
+- [ ] Smoothness of `IslandMotionEngine 3.0` rapid taps, dual-activity split/merge, and Reduce Motion toggle across 60/90/120Hz.
+- [ ] In-app real GPU refraction while scrolling on phone (`LiquidGlassBottomBar`) and inside **Style → Material Debug Lab** (measure real hardware FPS).
+- [ ] Verify `IslandGlassRenderer` AGSL optics & GPU metaball bridge on Android 13+ hardware vs fallback on Android 10–12 / Eco mode.
+- [ ] Export/import `SettingsBackup` v2 JSON preserving `NavigationSidebarMode` and upgrade compatibility from a v1 JSON file.
+- [ ] Portrait / `ROTATION_90` / `ROTATION_270` 20+ rotations on Samsung Galaxy Tab A9+ (confirm `hideInLandscape` stays respected).

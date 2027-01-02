@@ -1,9 +1,12 @@
 package com.aether.dynamic.island
 
+import com.aether.dynamic.ui.NavigationSidebarMode
+
 /** Result of importing a JSON settings backup. */
 data class BackupImportResult(
     val settings: IslandSettings,
     val warnings: List<String> = emptyList(),
+    val sidebarMode: NavigationSidebarMode? = null,
 )
 
 /**
@@ -13,12 +16,13 @@ data class BackupImportResult(
  */
 object SettingsBackup {
 
-    const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION = 2
 
     fun exportJson(
         settings: IslandSettings,
         appVersion: String = "",
         exportedAtEpochMs: Long = System.currentTimeMillis(),
+        sidebarMode: NavigationSidebarMode? = null,
     ): String {
         val sb = StringBuilder(1024)
         sb.append("{\n")
@@ -26,58 +30,61 @@ object SettingsBackup {
         sb.append("  \"appVersion\": ").append(encodeString(appVersion)).append(",\n")
         sb.append("  \"exportedAtEpochMs\": ").append(exportedAtEpochMs).append(",\n")
         sb.append("  \"settings\": {\n")
-        val entries = listOf(
-            "language" to encodeString(settings.language.name),
-            "appThemeMode" to encodeString(settings.appThemeMode.name),
-            "renderQualityMode" to encodeString(settings.renderQualityMode.name),
-            "musicEnabled" to settings.musicEnabled.toString(),
-            "chargingEnabled" to settings.chargingEnabled.toString(),
-            "notificationsEnabled" to settings.notificationsEnabled.toString(),
-            "timerEnabled" to settings.timerEnabled.toString(),
-            "ongoingLiveActivitiesEnabled" to settings.ongoingLiveActivitiesEnabled.toString(),
-            "callLiveEnabled" to settings.callLiveEnabled.toString(),
-            "navigationLiveEnabled" to settings.navigationLiveEnabled.toString(),
-            "downloadLiveEnabled" to settings.downloadLiveEnabled.toString(),
-            "bluetoothEventsEnabled" to settings.bluetoothEventsEnabled.toString(),
-            "ringerEventsEnabled" to settings.ringerEventsEnabled.toString(),
-            "allAppsEnabled" to settings.allAppsEnabled.toString(),
-            "allowedPackages" to encodeStringArray(settings.allowedPackages.toList().sorted()),
-            "blockedPackages" to encodeStringArray(settings.blockedPackages.toList().sorted()),
-            "favoritePackages" to encodeStringArray(settings.favoritePackages.distinct().take(5)),
-            "gameModeEnabled" to settings.gameModeEnabled.toString(),
-            "gameModeAction" to encodeString(settings.gameModeAction.name),
-            "gamePackages" to encodeStringArray(settings.gamePackages.toList().sorted()),
-            "persistenceMode" to encodeString(settings.persistenceMode.name),
-            "idleStyle" to encodeString(settings.idleStyle.name),
-            "keepNotificationsPersistent" to settings.keepNotificationsPersistent.toString(),
-            "twoPopupsEnabled" to settings.twoPopupsEnabled.toString(),
-            "autoExpandNotifications" to settings.autoExpandNotifications.toString(),
-            "autoExpandSeconds" to settings.autoExpandSeconds.toString(),
-            "notificationDurationSec" to settings.notificationDurationSec.toString(),
-            "autoCollapseSeconds" to settings.autoCollapseSeconds.toString(),
-            "tapToExpand" to settings.tapToExpand.toString(),
-            "tapNotificationOpensApp" to settings.tapNotificationOpensApp.toString(),
-            "swipeToDismiss" to settings.swipeToDismiss.toString(),
-            "syncClearSystemNotification" to settings.syncClearSystemNotification.toString(),
-            "touchOutsideToCollapse" to settings.touchOutsideToCollapse.toString(),
-            "showOnLockscreen" to settings.showOnLockscreen.toString(),
-            "redactOnLockscreen" to settings.redactOnLockscreen.toString(),
-            "hideInLandscape" to settings.hideInLandscape.toString(),
-            "hapticFeedback" to settings.hapticFeedback.toString(),
-            "themeStyle" to encodeString(settings.themeStyle.name),
-            "animationStyle" to encodeString(settings.animationStyle.name),
-            "scale" to settings.scale.toString(),
-            "pillHeightDp" to settings.pillHeightDp.toString(),
-            "topOffsetDp" to settings.topOffsetDp.toString(),
-            "horizontalOffsetDp" to settings.horizontalOffsetDp.toString(),
-            "alignment" to settings.alignment.toString(),
-            "edgeGlowEnabled" to settings.edgeGlowEnabled.toString(),
-            "multicolorVisualizer" to settings.multicolorVisualizer.toString(),
-            "rotatingArtwork" to settings.rotatingArtwork.toString(),
-            "albumArtBlurBg" to settings.albumArtBlurBg.toString(),
-            "fillStatusBarGap" to settings.fillStatusBarGap.toString(),
-            "hasManualPosition" to settings.hasManualPosition.toString(),
-        )
+        val entries = buildList {
+            add("language" to encodeString(settings.language.name))
+            add("appThemeMode" to encodeString(settings.appThemeMode.name))
+            add("renderQualityMode" to encodeString(settings.renderQualityMode.name))
+            add("musicEnabled" to settings.musicEnabled.toString())
+            add("chargingEnabled" to settings.chargingEnabled.toString())
+            add("notificationsEnabled" to settings.notificationsEnabled.toString())
+            add("timerEnabled" to settings.timerEnabled.toString())
+            add("ongoingLiveActivitiesEnabled" to settings.ongoingLiveActivitiesEnabled.toString())
+            add("callLiveEnabled" to settings.callLiveEnabled.toString())
+            add("navigationLiveEnabled" to settings.navigationLiveEnabled.toString())
+            add("downloadLiveEnabled" to settings.downloadLiveEnabled.toString())
+            add("bluetoothEventsEnabled" to settings.bluetoothEventsEnabled.toString())
+            add("ringerEventsEnabled" to settings.ringerEventsEnabled.toString())
+            add("allAppsEnabled" to settings.allAppsEnabled.toString())
+            add("allowedPackages" to encodeStringArray(settings.allowedPackages.toList().sorted()))
+            add("blockedPackages" to encodeStringArray(settings.blockedPackages.toList().sorted()))
+            add("favoritePackages" to encodeStringArray(settings.favoritePackages.distinct().take(5)))
+            add("gameModeEnabled" to settings.gameModeEnabled.toString())
+            add("gameModeAction" to encodeString(settings.gameModeAction.name))
+            add("gamePackages" to encodeStringArray(settings.gamePackages.toList().sorted()))
+            add("persistenceMode" to encodeString(settings.persistenceMode.name))
+            add("idleStyle" to encodeString(settings.idleStyle.name))
+            add("keepNotificationsPersistent" to settings.keepNotificationsPersistent.toString())
+            add("twoPopupsEnabled" to settings.twoPopupsEnabled.toString())
+            add("autoExpandNotifications" to settings.autoExpandNotifications.toString())
+            add("autoExpandSeconds" to settings.autoExpandSeconds.toString())
+            add("notificationDurationSec" to settings.notificationDurationSec.toString())
+            add("autoCollapseSeconds" to settings.autoCollapseSeconds.toString())
+            add("tapToExpand" to settings.tapToExpand.toString())
+            add("tapNotificationOpensApp" to settings.tapNotificationOpensApp.toString())
+            add("swipeToDismiss" to settings.swipeToDismiss.toString())
+            add("syncClearSystemNotification" to settings.syncClearSystemNotification.toString())
+            add("touchOutsideToCollapse" to settings.touchOutsideToCollapse.toString())
+            add("showOnLockscreen" to settings.showOnLockscreen.toString())
+            add("redactOnLockscreen" to settings.redactOnLockscreen.toString())
+            add("hideInLandscape" to settings.hideInLandscape.toString())
+            add("hapticFeedback" to settings.hapticFeedback.toString())
+            add("themeStyle" to encodeString(settings.themeStyle.name))
+            add("animationStyle" to encodeString(settings.animationStyle.name))
+            add("scale" to settings.scale.toString())
+            add("pillHeightDp" to settings.pillHeightDp.toString())
+            add("topOffsetDp" to settings.topOffsetDp.toString())
+            add("horizontalOffsetDp" to settings.horizontalOffsetDp.toString())
+            add("alignment" to settings.alignment.toString())
+            add("edgeGlowEnabled" to settings.edgeGlowEnabled.toString())
+            add("multicolorVisualizer" to settings.multicolorVisualizer.toString())
+            add("rotatingArtwork" to settings.rotatingArtwork.toString())
+            add("albumArtBlurBg" to settings.albumArtBlurBg.toString())
+            add("fillStatusBarGap" to settings.fillStatusBarGap.toString())
+            add("hasManualPosition" to settings.hasManualPosition.toString())
+            if (sidebarMode != null) {
+                add("sidebarMode" to encodeString(sidebarMode.name))
+            }
+        }
         entries.forEachIndexed { idx, (k, v) ->
             sb.append("    ").append(encodeString(k)).append(": ").append(v)
             if (idx < entries.lastIndex) sb.append(',')
@@ -224,7 +231,23 @@ object SettingsBackup {
             fillStatusBarGap = bool("fillStatusBarGap", current.fillStatusBarGap),
             hasManualPosition = bool("hasManualPosition", current.hasManualPosition),
         )
-        BackupImportResult(settings = imported, warnings = warnings)
+        val importedSidebarMode: NavigationSidebarMode? = when (val raw = obj["sidebarMode"]) {
+            null -> null
+            is String -> NavigationSidebarMode.entries.firstOrNull { it.name == raw.trim().uppercase() }
+                ?: run {
+                    warnings += "Unknown enum '${raw.trim()}' for 'sidebarMode'"
+                    null
+                }
+            else -> {
+                warnings += "Ignored invalid string for 'sidebarMode'"
+                null
+            }
+        }
+        BackupImportResult(
+            settings = imported,
+            warnings = warnings,
+            sidebarMode = importedSidebarMode,
+        )
     }
 
     private fun encodeString(value: String): String {
