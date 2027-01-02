@@ -135,7 +135,12 @@ import com.aether.dynamic.ui.DashboardStatusSummaryCard
 import com.aether.dynamic.ui.LiquidGlassButton
 import com.aether.dynamic.ui.LiquidGlassButtonVariant
 import com.aether.dynamic.ui.LocalAdaptiveLayout
+import com.aether.dynamic.ui.LiquidGlassTier
+import com.aether.dynamic.ui.LiquidGlassBackdropSource
+import com.aether.dynamic.ui.LocalGlassBackdropState
 import com.aether.dynamic.ui.LocalGlassLightShift
+import com.aether.dynamic.ui.LocalLiquidGlassTier
+import com.aether.dynamic.ui.rememberLiquidGlassBackdropState
 import com.aether.dynamic.ui.NavigationChrome
 import com.aether.dynamic.ui.NavigationSidebarMode
 import com.aether.dynamic.ui.NavigationSidebarPrefs
@@ -143,6 +148,11 @@ import com.aether.dynamic.ui.PermissionsScreen
 import com.aether.dynamic.ui.LiquidGlassChip
 import com.aether.dynamic.ui.LiquidGlassChipRow
 import com.aether.dynamic.ui.NavTabSpec
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -511,19 +521,50 @@ private fun ControlCenterApp() {
                         }
                     }
                 } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .statusBarsPadding(),
-                        ) { tabContent() }
-                        LiquidGlassBottomBar(
-                            items = tabSpecs,
-                            selected = currentTab,
-                            onSelect = { currentTab = it },
-                            modifier = Modifier.navigationBarsPadding(),
-                        )
+                    val glassTier = LocalLiquidGlassTier.current
+                    val contentBackdrop = rememberLiquidGlassBackdropState()
+                    var backdropScrollSignal by remember { mutableFloatStateOf(0f) }
+                    val scrollConnection = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                if (consumed.y != 0f) {
+                                    backdropScrollSignal = (backdropScrollSignal + consumed.y * 0.002f) % 100f
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        LiquidGlassBackdropSource(
+                            state = contentBackdrop,
+                            enabled = glassTier != LiquidGlassTier.FROSTED_STATIC,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(scrollConnection),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding(),
+                            ) { tabContent() }
+                        }
+                        CompositionLocalProvider(
+                            LocalGlassBackdropState provides contentBackdrop,
+                            LocalGlassLightShift provides backdropScrollSignal,
+                        ) {
+                            LiquidGlassBottomBar(
+                                items = tabSpecs,
+                                selected = currentTab,
+                                onSelect = { currentTab = it },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding(),
+                            )
+                        }
                     }
                 }
             }
@@ -735,7 +776,12 @@ private fun HomeTab(
                     .fillMaxWidth()
                     .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
                     .verticalScroll(scrollState)
-                    .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+                    .padding(
+                        start = layout.horizontalPaddingDp.dp,
+                        end = layout.horizontalPaddingDp.dp,
+                        top = 14.dp,
+                        bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
             ) {
                 DashboardMasterHeader(
@@ -1265,7 +1311,12 @@ private fun AppsTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appsTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -1414,7 +1465,12 @@ private fun AppearanceTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.appearanceTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -1648,7 +1704,12 @@ private fun BehaviorTab(
             .fillMaxWidth()
             .widthIn(max = if (layout.useTwoColumns) layout.maxTwoColumnWidthDp.dp else layout.maxSingleColumnWidthDp.dp)
             .verticalScroll(scrollState)
-            .padding(horizontal = layout.horizontalPaddingDp.dp, vertical = 14.dp),
+            .padding(
+                start = layout.horizontalPaddingDp.dp,
+                end = layout.horizontalPaddingDp.dp,
+                top = 14.dp,
+                bottom = if (layout.navigationChrome == NavigationChrome.BOTTOM_BAR) 96.dp else 20.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(AetherSpacing.cardGap),
     ) {
         Text(strings.behaviorTitle, color = AetherGlassTheme.palette.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
