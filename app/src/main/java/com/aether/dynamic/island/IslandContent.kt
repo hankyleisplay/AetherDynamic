@@ -244,6 +244,7 @@ fun IslandCapsule(
     onOpenAudioOutput: () -> Unit = {},
     onSecondaryLeftPx: (Float) -> Unit = {},
     performanceProfile: DevicePerformanceProfile = DevicePerformanceProfile.DEFAULT,
+    useLiveLeafClocks: Boolean = true,
 ) {
     val context = LocalContext.current
     val windowInfo = LocalWindowInfo.current
@@ -760,6 +761,7 @@ fun IslandCapsule(
                             isCharging = isCharging,
                             isLocked = isLocked,
                             nowMillis = nowMillis,
+                            useLiveLeafClocks = useLiveLeafClocks,
                             quickReplyKey = quickReplyKey,
                             flashlightOn = flashlightOn,
                             hasFlashlight = resolvedHasFlashlight,
@@ -798,6 +800,7 @@ fun IslandCapsule(
                             isCharging = isCharging,
                             isLocked = isLocked,
                             nowMillis = nowMillis,
+                            useLiveLeafClocks = useLiveLeafClocks,
                             pillHeight = pillHeight,
                             centerHoleGap = centerHoleGapDp,
                         )
@@ -980,6 +983,7 @@ private fun CompactIslandBody(
     isCharging: Boolean,
     isLocked: Boolean,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     pillHeight: Dp,
     centerHoleGap: Dp = 0.dp,
 ) {
@@ -1016,20 +1020,15 @@ private fun CompactIslandBody(
 
             IdleStyle.CLOCK_BATTERY -> {
                 val loc = if (strings.isEnglish) Locale.US else Locale.TAIWAN
-                val timeFormatter = remember(loc) { SimpleDateFormat("HH:mm", loc) }
-                val timeText = remember(nowMillis / 30_000L, timeFormatter) {
-                    timeFormatter.format(Date(nowMillis))
-                }
                 val bPct = batteryPercent.coerceAtLeast(0)
                 CutoutAwareCompactRow(
                     centerHoleGap = centerHoleGap,
                     pillHeight = pillHeight,
                     spacing = (6f * scale).dp,
                     left = {
-                        Text(
-                            text = timeText,
-                            maxLines = 1,
-                            softWrap = false,
+                        LiveClockText(
+                            locale = loc,
+                            fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
                             style = islandTextStyle(
                                 fontSize = (13f * scale).sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1146,11 +1145,6 @@ private fun CompactIslandBody(
 
         is IslandItem.TimerItem -> {
             val timerTint = if (item.isPaused) AetherOrange.copy(alpha = 0.72f) else AetherOrange
-            val progress = when {
-                item.totalMs > 0L -> (item.remainingMs.toFloat() / item.totalMs.toFloat()).coerceIn(0f, 1f)
-                !item.isCountDown -> ((item.remainingMs % 60_000L) / 60_000f).coerceIn(0.04f, 1f)
-                else -> 0.72f
-            }
             val timerTextStyle = islandTextStyle(
                 fontSize = (13f * scale).sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1163,11 +1157,12 @@ private fun CompactIslandBody(
                 pillHeight = pillHeight,
                 spacing = spacing,
                 left = {
-                    CircularProgressRing(
-                        progress = progress,
+                    LiveTimerProgressRing(
+                        item = item,
                         color = timerTint,
                         size = iconSize,
                         strokeWidth = 2.4.dp,
+                        fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
                     )
                     if (!item.isCountDown && centerHoleGap <= 0.dp) {
                         Text(
@@ -1184,7 +1179,11 @@ private fun CompactIslandBody(
                     }
                 },
                 right = {
-                    LiveCountdownText(item = item, style = timerTextStyle)
+                    LiveCountdownText(
+                        item = item,
+                        style = timerTextStyle,
+                        fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
+                    )
                 },
             )
         }
@@ -1274,7 +1273,6 @@ private fun CompactIslandBody(
         }
 
         is IslandItem.RecordingItem -> {
-            val elapsed = (nowMillis - item.activity.baseTimeMillis).coerceAtLeast(0L)
             CutoutAwareCompactRow(
                 centerHoleGap = centerHoleGap,
                 pillHeight = pillHeight,
@@ -1283,18 +1281,35 @@ private fun CompactIslandBody(
                     PulsingLiveDot(color = AetherRed, size = (7f * scale).dp, active = true, allowMotion = perf.allowAuraAnimation)
                 },
                 right = {
-                    Text(
-                        text = if (item.activity.usesChronometer) Format.durationWithHours(elapsed) else "REC",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = islandTextStyle(
-                            fontSize = (13f * scale).sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AetherRed,
-                            lineHeightMultiplier = 1.15f,
-                            tabularNums = true,
-                        ),
-                    )
+                    if (item.activity.usesChronometer) {
+                        LiveElapsedText(
+                            baseTimeMillis = item.activity.baseTimeMillis,
+                            isPaused = item.activity.isPaused,
+                            pausedDurationMs = item.activity.pausedDurationMs,
+                            fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
+                            fallbackText = "REC",
+                            style = islandTextStyle(
+                                fontSize = (13f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AetherRed,
+                                lineHeightMultiplier = 1.15f,
+                                tabularNums = true,
+                            ),
+                        )
+                    } else {
+                        Text(
+                            text = "REC",
+                            maxLines = 1,
+                            softWrap = false,
+                            style = islandTextStyle(
+                                fontSize = (13f * scale).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AetherRed,
+                                lineHeightMultiplier = 1.15f,
+                                tabularNums = true,
+                            ),
+                        )
+                    }
                 },
             )
         }
@@ -1710,6 +1725,7 @@ private fun ExpandedIslandBody(
     isCharging: Boolean,
     isLocked: Boolean,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     quickReplyKey: String?,
     flashlightOn: Boolean,
     hasFlashlight: Boolean = true,
@@ -1772,6 +1788,7 @@ private fun ExpandedIslandBody(
                 isEnglish = isEnglish,
                 isLocked = isLocked,
                 nowMillis = nowMillis,
+                useLiveLeafClocks = useLiveLeafClocks,
                 isReplying = quickReplyKey == item.activity.key,
                 onOpenApp = { onOpenApp(item) },
                 onDismiss = onSwipeDismiss,
@@ -1785,6 +1802,7 @@ private fun ExpandedIslandBody(
                 activity = item.activity,
                 strings = strings,
                 nowMillis = nowMillis,
+                useLiveLeafClocks = useLiveLeafClocks,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { action -> onTriggerAction(item.activity, action) },
             )
@@ -1822,10 +1840,10 @@ private fun ExpandedIslandBody(
             )
 
             is IslandItem.RecordingItem -> {
-                val elapsed = (nowMillis - item.activity.baseTimeMillis).coerceAtLeast(0L)
                 RecordingExpanded(
                     activity = item.activity,
-                    elapsedMs = elapsed,
+                    nowMillis = nowMillis,
+                    useLiveLeafClocks = useLiveLeafClocks,
                     strings = strings,
                     onOpenApp = { onOpenApp(item) },
                     onTriggerAction = { onTriggerAction(item.activity, it) },
@@ -1843,6 +1861,7 @@ private fun ExpandedIslandBody(
                 activity = item.activity,
                 badgeColor = Color(item.accentColor),
                 nowMillis = nowMillis,
+                useLiveLeafClocks = useLiveLeafClocks,
                 strings = strings,
                 onOpenApp = { onOpenApp(item) },
                 onTriggerAction = { onTriggerAction(item.activity, it) },
@@ -1860,6 +1879,7 @@ private fun ExpandedIslandBody(
                 batteryPercent = batteryPercent,
                 isCharging = isCharging,
                 nowMillis = nowMillis,
+                useLiveLeafClocks = useLiveLeafClocks,
                 flashlightOn = flashlightOn,
                 hasFlashlight = hasFlashlight,
                 onLaunchPackage = onLaunchPackage,
@@ -2221,55 +2241,16 @@ private fun MusicExpanded(
         }
     }
 
-    // Colorful animated waveform seekbar
+    // Colorful animated waveform seekbar (isolated leaf extrapolating smoothly while playing)
     if (media.durationMs > 0L) {
         val perf = LocalIslandPerformanceProfile.current
-        var draggingFraction by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
-        val baseFraction = (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
-        val displayFraction = draggingFraction ?: baseFraction
-        val displayPosMs = (displayFraction * media.durationMs).toLong()
-
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            LiquidWaveformSeekBar(
-                progress = baseFraction,
-                isPlaying = media.isPlaying,
-                accentColor = accent,
-                multicolor = settings.multicolorVisualizer,
-                onSeekFraction = { draggingFraction = it },
-                onSeekFinished = { f ->
-                    draggingFraction = null
-                    onSeekTo((f * media.durationMs).toLong())
-                },
-                allowMotion = perf.allowWaveformMotion,
-            )
-            Row(Modifier.fillMaxWidth()) {
-                Text(
-                    text = Format.durationWithHours(displayPosMs),
-                    maxLines = 1,
-                    softWrap = false,
-                    style = islandTextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.72f),
-                        lineHeightMultiplier = 1.15f,
-                        tabularNums = true,
-                    ),
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = Format.remainingNegative(displayPosMs, media.durationMs),
-                    maxLines = 1,
-                    softWrap = false,
-                    style = islandTextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.72f),
-                        lineHeightMultiplier = 1.15f,
-                        tabularNums = true,
-                    ),
-                )
-            }
-        }
+        MusicProgressLeafSection(
+            media = media,
+            accent = accent,
+            multicolor = settings.multicolorVisualizer,
+            allowMotion = perf.allowWaveformMotion,
+            onSeekTo = onSeekTo,
+        )
     } else if (media.isPlaying) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2530,6 +2511,7 @@ private fun NotificationExpanded(
     isEnglish: Boolean,
     isLocked: Boolean,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     isReplying: Boolean,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
@@ -2588,10 +2570,10 @@ private fun NotificationExpanded(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = Format.relativeTime(activity.postedAtMillis, nowMillis, isEnglish = isEnglish),
-                    maxLines = 1,
-                    softWrap = false,
+                LiveRelativeTimeText(
+                    postedAtMillis = activity.postedAtMillis,
+                    isEnglish = isEnglish,
+                    fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
                     style = islandTextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Normal,
@@ -2749,13 +2731,10 @@ private fun CallExpanded(
     activity: NotificationActivity,
     strings: AppStrings,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
 ) {
-    val elapsedMs = if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
-        (nowMillis - activity.baseTimeMillis).coerceAtLeast(0L)
-    } else 0L
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2784,22 +2763,36 @@ private fun CallExpanded(
                     lineHeightMultiplier = 1.24f,
                 ),
             )
-            Text(
-                text = if (elapsedMs > 0L) {
-                    "${activity.appLabel} · ${Format.durationWithHours(elapsedMs)}"
-                } else {
-                    activity.text.ifBlank { activity.appLabel }
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = islandTextStyle(
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = AetherGreen,
-                    lineHeightMultiplier = 1.20f,
-                    tabularNums = true,
-                ),
-            )
+            if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
+                LiveElapsedText(
+                    baseTimeMillis = activity.baseTimeMillis,
+                    isPaused = activity.isPaused,
+                    pausedDurationMs = activity.pausedDurationMs,
+                    prefix = "${activity.appLabel} · ",
+                    fallbackText = activity.text.ifBlank { activity.appLabel },
+                    fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
+                    style = islandTextStyle(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AetherGreen,
+                        lineHeightMultiplier = 1.20f,
+                        tabularNums = true,
+                    ),
+                )
+            } else {
+                Text(
+                    text = activity.text.ifBlank { activity.appLabel },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = islandTextStyle(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AetherGreen,
+                        lineHeightMultiplier = 1.20f,
+                        tabularNums = true,
+                    ),
+                )
+            }
         }
         val declineAction = activity.actions.firstOrNull {
             val t = it.title.lowercase()
@@ -3130,7 +3123,8 @@ private fun StopwatchExpanded(
 @Composable
 private fun RecordingExpanded(
     activity: NotificationActivity,
-    elapsedMs: Long,
+    nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
@@ -3178,10 +3172,12 @@ private fun RecordingExpanded(
                 ),
             )
         }
-        Text(
-            text = Format.durationWithHours(elapsedMs),
-            maxLines = 1,
-            softWrap = false,
+        LiveElapsedText(
+            baseTimeMillis = activity.baseTimeMillis,
+            isPaused = activity.isPaused,
+            pausedDurationMs = activity.pausedDurationMs,
+            fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
+            fallbackText = "00:00",
             style = islandTextStyle(
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -3450,6 +3446,7 @@ private fun PersistentActivityExpanded(
     activity: NotificationActivity,
     badgeColor: Color,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     strings: AppStrings,
     onOpenApp: () -> Unit,
     onTriggerAction: (NotificationActionItem) -> Unit,
@@ -3457,9 +3454,6 @@ private fun PersistentActivityExpanded(
     val readableBadge = remember(badgeColor) {
         AetherGlassTokens.ensureDarkSurfaceTextColor(badgeColor)
     }
-    val elapsedMs = if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
-        (nowMillis - activity.baseTimeMillis).coerceAtLeast(0L)
-    } else 0L
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -3499,11 +3493,13 @@ private fun PersistentActivityExpanded(
                         lineHeightMultiplier = 1.15f,
                     ),
                 )
-                if (elapsedMs > 0L) {
-                    Text(
-                        text = Format.durationWithHours(elapsedMs),
-                        maxLines = 1,
-                        softWrap = false,
+                if (activity.usesChronometer && activity.baseTimeMillis > 0L) {
+                    LiveElapsedText(
+                        baseTimeMillis = activity.baseTimeMillis,
+                        isPaused = activity.isPaused,
+                        pausedDurationMs = activity.pausedDurationMs,
+                        fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
+                        showWhenZero = false,
                         style = islandTextStyle(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -3820,6 +3816,7 @@ private fun IdleHubExpanded(
     batteryPercent: Int,
     isCharging: Boolean,
     nowMillis: Long,
+    useLiveLeafClocks: Boolean = true,
     flashlightOn: Boolean,
     hasFlashlight: Boolean = true,
     onLaunchPackage: (String) -> Unit,
@@ -3829,14 +3826,6 @@ private fun IdleHubExpanded(
 ) {
     val context = LocalContext.current
     val locale = if (strings.isEnglish) Locale.US else Locale.TAIWAN
-    val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm", locale) }
-    val dateFormatter = remember(strings.datePattern, locale) { SimpleDateFormat(strings.datePattern, locale) }
-    val timeText = remember(nowMillis / 30_000L, timeFormatter) {
-        timeFormatter.format(Date(nowMillis))
-    }
-    val dateText = remember(nowMillis / 600_000L, dateFormatter) {
-        dateFormatter.format(Date(nowMillis))
-    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -3846,10 +3835,9 @@ private fun IdleHubExpanded(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.weight(1f),
         ) {
-            Text(
-                text = timeText,
-                maxLines = 1,
-                softWrap = false,
+            LiveClockText(
+                locale = locale,
+                fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
                 style = islandTextStyle(
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -3858,10 +3846,10 @@ private fun IdleHubExpanded(
                     tabularNums = true,
                 ),
             )
-            Text(
-                text = dateText,
-                maxLines = 1,
-                softWrap = false,
+            LiveDateText(
+                pattern = strings.datePattern,
+                locale = locale,
+                fixedNowMillis = if (useLiveLeafClocks) null else nowMillis,
                 style = islandTextStyle(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
@@ -4021,47 +4009,77 @@ private fun StopwatchMillisText(
 }
 
 @Composable
+private fun MusicProgressLeafSection(
+    media: MediaState,
+    accent: Color,
+    multicolor: Boolean,
+    allowMotion: Boolean,
+    onSeekTo: (Long) -> Unit,
+) {
+    var draggingFraction by remember(media.title, media.packageName) { mutableStateOf<Float?>(null) }
+    val livePosMs by rememberLiveMusicPositionMs(media = media, active = draggingFraction == null)
+    val baseFraction = (livePosMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
+    val displayFraction = draggingFraction ?: baseFraction
+    val displayPosMs = (displayFraction * media.durationMs).toLong()
+
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        LiquidWaveformSeekBar(
+            progress = baseFraction,
+            isPlaying = media.isPlaying,
+            accentColor = accent,
+            multicolor = multicolor,
+            onSeekFraction = { draggingFraction = it },
+            onSeekFinished = { f ->
+                draggingFraction = null
+                onSeekTo((f * media.durationMs).toLong())
+            },
+            allowMotion = allowMotion,
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                text = Format.durationWithHours(displayPosMs),
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = Format.remainingNegative(displayPosMs, media.durationMs),
+                maxLines = 1,
+                softWrap = false,
+                style = islandTextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    lineHeightMultiplier = 1.15f,
+                    tabularNums = true,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 private fun LiveCountdownText(
     item: IslandItem.TimerItem,
     style: TextStyle,
+    fixedNowMillis: Long? = null,
 ) {
-    val anchorBase = item.liveBaseTimeMillis
-    var liveMs by remember(item.id, item.isPaused, item.isCountDown, anchorBase) {
-        mutableLongStateOf(
-            when {
-                item.isPaused -> item.remainingMs.coerceAtLeast(0L)
-                anchorBase > 0L && item.isCountDown -> (anchorBase - System.currentTimeMillis()).coerceAtLeast(0L)
-                anchorBase > 0L && !item.isCountDown -> (System.currentTimeMillis() - anchorBase).coerceAtLeast(0L)
-                else -> item.remainingMs.coerceAtLeast(0L)
-            }
-        )
-    }
-    LaunchedEffect(item.id, item.isPaused, item.isCountDown, anchorBase) {
-        if (item.isPaused || anchorBase <= 0L) return@LaunchedEffect
-        while (true) {
-            val now = System.currentTimeMillis()
-            val next = if (item.isCountDown) {
-                (anchorBase - now).coerceAtLeast(0L)
-            } else {
-                (now - anchorBase).coerceAtLeast(0L)
-            }
-            liveMs = next
-            if (item.isCountDown && next <= 0L) break
-            delay(200L)
-        }
-    }
-    val effectiveMs = if (item.isPaused || anchorBase <= 0L) item.remainingMs.coerceAtLeast(0L) else liveMs
-    val label = if (effectiveMs == 0L && item.displayFallback.isNotBlank() && item.isCountDown && anchorBase <= 0L) {
-        item.displayFallback
-    } else {
-        Format.durationWithHours(effectiveMs)
-    }
-    Text(
-        text = label,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
+    LiveCountdownLeafText(
+        id = item.id,
+        remainingMs = item.remainingMs,
+        isPaused = item.isPaused,
+        isCountDown = item.isCountDown,
+        anchorWallBaseMillis = item.liveBaseTimeMillis,
+        displayFallback = item.displayFallback,
         style = style,
+        fixedNowMillis = fixedNowMillis,
     )
 }
 

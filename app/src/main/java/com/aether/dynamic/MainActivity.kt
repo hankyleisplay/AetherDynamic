@@ -618,6 +618,7 @@ private fun HomeTab(
                                     endAtMillis = System.currentTimeMillis() + total,
                                     totalMs = total,
                                     label = strings.quickTimerLabel(mins),
+                                    endAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() + total,
                                 )
                             )
                             if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }
@@ -681,6 +682,7 @@ private fun HomeTab(
                             endAtMillis = System.currentTimeMillis() + total,
                             totalMs = total,
                             label = strings.quickTimerLabel(5),
+                            endAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() + total,
                         )
                     )
                     if (!settings.enabled) onUpdateSettings { it.copy(enabled = true) }

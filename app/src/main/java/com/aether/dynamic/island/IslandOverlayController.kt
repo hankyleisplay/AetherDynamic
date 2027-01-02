@@ -339,7 +339,10 @@ class IslandOverlayController(
                     val manualGameModeActive by IslandBus.manualGameModeActive.collectAsState()
                     val proxyDragX by proxyDragXFlow.collectAsState()
                     val deviceHasFlashlight = remember(context) { IslandService.hasFlashlight(context) }
-                    val now by nowMillisFlow.collectAsState()
+                    val deadlineEpoch by IslandBus.deadlineEpoch.collectAsState()
+                    val evalNowMillis = remember(deadlineEpoch, settings, systemEvent, media, timer, notifications, selectedId, manualCollapsedKey, expandedManual, quickReplyKey, isScreenInteractive, isLocked, isLandscape, foregroundGameActive, manualGameModeActive) {
+                        System.currentTimeMillis()
+                    }
                     val flashlightOn by flashlightFlow.collectAsState()
 
                     val engineSnapshot = remember(
@@ -357,7 +360,7 @@ class IslandOverlayController(
                         isLandscape,
                         foregroundGameActive,
                         manualGameModeActive,
-                        now / 500L,
+                        deadlineEpoch,
                     ) {
                         IslandEngine.evaluate(
                             IslandEngineInput(
@@ -375,7 +378,7 @@ class IslandOverlayController(
                                 isLandscape = isLandscape,
                                 foregroundGameActive = foregroundGameActive,
                                 manualGameModeActive = manualGameModeActive,
-                                nowMillis = now,
+                                nowMillis = evalNowMillis,
                             )
                         )
                     }
@@ -441,7 +444,7 @@ class IslandOverlayController(
                                 batteryPercent = battery,
                                 isCharging = isCharging,
                                 isLocked = isLocked,
-                                nowMillis = now,
+                                nowMillis = evalNowMillis,
                                 quickReplyKey = quickReplyKey,
                                 flashlightOn = flashlightOn,
                                 modifier = Modifier.fillMaxWidth(),
@@ -524,6 +527,7 @@ class IslandOverlayController(
                                             endAtMillis = System.currentTimeMillis() + total,
                                             totalMs = total,
                                             label = strings.quickTimerLabel(mins),
+                                            endAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() + total,
                                         )
                                     )
                                     collapseCurrent(displayState)
@@ -610,7 +614,7 @@ class IslandOverlayController(
                 IslandBus.displayGeometry,
                 IslandBus.foregroundGameActive,
                 IslandBus.manualGameModeActive,
-                nowMillisFlow,
+                IslandBus.deadlineEpoch,
             ).collect {
                 syncFromBus(forceLayout = false)
             }
@@ -636,7 +640,7 @@ class IslandOverlayController(
                 isLandscape = IslandBus.isLandscape.value,
                 foregroundGameActive = IslandBus.foregroundGameActive.value,
                 manualGameModeActive = IslandBus.manualGameModeActive.value,
-                nowMillis = nowMillisFlow.value,
+                nowMillis = System.currentTimeMillis(),
             ),
             hostVisible = hostVisible,
         )

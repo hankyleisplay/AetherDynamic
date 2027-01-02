@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.core.content.edit
@@ -373,6 +374,7 @@ data class MediaState(
     val isLiked: Boolean = false,
     val outputDeviceName: String = "",
     val outputDeviceType: AudioOutputType = AudioOutputType.PHONE,
+    val lastUpdatedElapsedMs: Long = 0L,
 )
 
 /** 通知快捷動作按鈕（支援 Direct Reply） */
@@ -456,6 +458,7 @@ data class TimerState(
     val label: String = "計時器",
     val isPaused: Boolean = false,
     val pausedRemainingMs: Long = 0L,
+    val endAtElapsedRealtimeMs: Long = 0L,
 ) {
     val running: Boolean
         get() = isPaused && pausedRemainingMs > 0L || endAtMillis > System.currentTimeMillis()
@@ -463,6 +466,14 @@ data class TimerState(
     fun remainingAt(nowMillis: Long): Long = when {
         isPaused -> pausedRemainingMs.coerceAtLeast(0L)
         endAtMillis > nowMillis -> (endAtMillis - nowMillis).coerceAtLeast(0L)
+        else -> 0L
+    }
+
+    fun remainingAt(nowWallMs: Long, nowElapsedMs: Long): Long = when {
+        isPaused -> pausedRemainingMs.coerceAtLeast(0L)
+        endAtElapsedRealtimeMs > 0L && nowElapsedMs >= 0L ->
+            (endAtElapsedRealtimeMs - nowElapsedMs).coerceAtLeast(0L)
+        endAtMillis > nowWallMs -> (endAtMillis - nowWallMs).coerceAtLeast(0L)
         else -> 0L
     }
 }
@@ -551,6 +562,20 @@ object IslandBus {
 
     private val _displayRefreshRateHz = MutableStateFlow(60f)
     val displayRefreshRateHz: StateFlow<Float> = _displayRefreshRateHz.asStateFlow()
+
+    private val _deadlineEpoch = MutableStateFlow(0L)
+    val deadlineEpoch: StateFlow<Long> = _deadlineEpoch.asStateFlow()
+
+    private val _observedPhase = MutableStateFlow(IslandPhase.IDLE)
+    val observedPhase: StateFlow<IslandPhase> = _observedPhase.asStateFlow()
+
+    fun bumpDeadlineEpoch() {
+        _deadlineEpoch.update { it + 1L }
+    }
+
+    fun setObservedPhase(phase: IslandPhase) {
+        _observedPhase.value = phase
+    }
 
     fun updateSettings(s: IslandSettings) {
         _settings.value = s
@@ -653,26 +678,34 @@ object IslandBus {
         _timer.value = state
     }
 
-    fun pauseOrResumeTimer(nowMillis: Long = System.currentTimeMillis()) {
+    fun pauseOrResumeTimer(
+        nowMillis: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long = SystemClock.elapsedRealtime(),
+    ) {
         val current = _timer.value
         if (!current.running) return
         _timer.value = if (current.isPaused) {
             current.copy(
                 endAtMillis = nowMillis + current.pausedRemainingMs,
+                endAtElapsedRealtimeMs = nowElapsedMs + current.pausedRemainingMs,
                 isPaused = false,
                 pausedRemainingMs = 0L,
             )
         } else {
-            val left = (current.endAtMillis - nowMillis).coerceAtLeast(1_000L)
+            val left = current.remainingAt(nowMillis, nowElapsedMs).coerceAtLeast(1_000L)
             current.copy(
                 endAtMillis = 0L,
+                endAtElapsedRealtimeMs = 0L,
                 isPaused = true,
                 pausedRemainingMs = left,
             )
         }
     }
 
-    fun addOneMinuteToTimer(nowMillis: Long = System.currentTimeMillis()) {
+    fun addOneMinuteToTimer(
+        nowMillis: Long = System.currentTimeMillis(),
+        nowElapsedMs: Long = SystemClock.elapsedRealtime(),
+    ) {
         val current = _timer.value
         if (!current.running) return
         val extra = 60_000L
@@ -682,9 +715,15 @@ object IslandBus {
                 totalMs = current.totalMs + extra,
             )
         } else {
-            val newEnd = maxOf(current.endAtMillis, nowMillis) + extra
+            val newEndWall = maxOf(current.endAtMillis, nowMillis) + extra
+            val newEndElapsed = if (current.endAtElapsedRealtimeMs > 0L) {
+                maxOf(current.endAtElapsedRealtimeMs, nowElapsedMs) + extra
+            } else {
+                nowElapsedMs + (newEndWall - nowMillis).coerceAtLeast(extra)
+            }
             current.copy(
-                endAtMillis = newEnd,
+                endAtMillis = newEndWall,
+                endAtElapsedRealtimeMs = newEndElapsed,
                 totalMs = current.totalMs + extra,
             )
         }
