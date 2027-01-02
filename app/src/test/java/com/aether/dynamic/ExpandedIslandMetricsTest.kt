@@ -149,4 +149,51 @@ class ExpandedIslandMetricsTest {
         )
         assertTrue("maxHeightDp must fit inside landscape viewport", phoneLandscape.maxHeightDp <= 390 - 24)
     }
+
+    @Test fun expandedTopClearancePreventsTightTopEdgeClipping() {
+        val tabletPortrait = ExpandedIslandMetrics.compute(
+            windowWidthDp = 800,
+            windowHeightDp = 1280,
+            fontScale = 1.0f,
+            category = ExpandedActivityCategory.MEDIA,
+            hasDualActivity = true,
+            isLandscape = false,
+            statusBarHeightDp = 28,
+            cutoutBottomDp = 0,
+            cutoutWidthDp = 0,
+            userTopOffsetDp = 10,
+            fillStatusBarGap = true,
+        )
+        assertTrue("Bezel tablet topOffsetDp must stay >= 12dp, got ${tabletPortrait.topOffsetDp}", tabletPortrait.topOffsetDp >= 12)
+
+        val tabletLandscape = ExpandedIslandMetrics.compute(
+            windowWidthDp = 1280,
+            windowHeightDp = 800,
+            fontScale = 1.0f,
+            category = ExpandedActivityCategory.NOTIFICATION,
+            hasDualActivity = false,
+            isLandscape = true,
+            statusBarHeightDp = 28,
+            cutoutBottomDp = 0,
+            cutoutWidthDp = 0,
+            userTopOffsetDp = 0,
+            fillStatusBarGap = true,
+        )
+        assertTrue("Bezel tablet landscape topOffsetDp must stay >= 12dp, got ${tabletLandscape.topOffsetDp}", tabletLandscape.topOffsetDp >= 12)
+
+        val cutoutPhone = ExpandedIslandMetrics.compute(
+            windowWidthDp = 390,
+            windowHeightDp = 844,
+            fontScale = 1.0f,
+            category = ExpandedActivityCategory.MEDIA,
+            hasDualActivity = false,
+            isLandscape = false,
+            statusBarHeightDp = 36,
+            cutoutBottomDp = 34,
+            cutoutWidthDp = 24,
+            userTopOffsetDp = 4,
+            fillStatusBarGap = true,
+        )
+        assertTrue("Cutout phone topOffsetDp must stay >= 10dp, got ${cutoutPhone.topOffsetDp}", cutoutPhone.topOffsetDp >= 10)
+    }
 }

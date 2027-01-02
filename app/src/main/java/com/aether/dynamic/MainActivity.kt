@@ -122,7 +122,8 @@ import com.aether.dynamic.ui.LiquidGlassToggleRow
 import com.aether.dynamic.ui.LiquidGlassSlider
 import com.aether.dynamic.ui.LiquidGlassBackdrop
 import com.aether.dynamic.ui.LiquidGlassBottomBar
-import com.aether.dynamic.ui.LiquidGlassNavRail
+import com.aether.dynamic.ui.LiquidGlassNavigationSidebar
+import com.aether.dynamic.ui.LiquidGlassSidebarExpandHandle
 import com.aether.dynamic.ui.LiquidGlassStatusPill
 import com.aether.dynamic.island.AppThemeMode
 import com.aether.dynamic.ui.AdaptiveLayoutSpec
@@ -135,10 +136,18 @@ import com.aether.dynamic.ui.LiquidGlassButton
 import com.aether.dynamic.ui.LiquidGlassButtonVariant
 import com.aether.dynamic.ui.LocalAdaptiveLayout
 import com.aether.dynamic.ui.LocalGlassLightShift
+import com.aether.dynamic.ui.NavigationChrome
+import com.aether.dynamic.ui.NavigationSidebarMode
+import com.aether.dynamic.ui.NavigationSidebarPrefs
 import com.aether.dynamic.ui.PermissionsScreen
 import com.aether.dynamic.ui.LiquidGlassChip
 import com.aether.dynamic.ui.LiquidGlassChipRow
 import com.aether.dynamic.ui.NavTabSpec
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -409,11 +418,30 @@ private fun ControlCenterApp() {
         }
     }
 
+    val coroutineScope = rememberCoroutineScope()
+    val sidebarMode by remember(context) {
+        NavigationSidebarPrefs.observeMode(context)
+    }.collectAsState(initial = NavigationSidebarMode.COMPACT)
+    var lastOpenSidebarMode by remember { mutableStateOf(NavigationSidebarMode.EXPANDED) }
+    LaunchedEffect(sidebarMode) {
+        if (sidebarMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = sidebarMode
+        }
+    }
+    val onSidebarModeChange: (NavigationSidebarMode) -> Unit = { nextMode ->
+        if (nextMode != NavigationSidebarMode.COLLAPSED) {
+            lastOpenSidebarMode = nextMode
+        }
+        coroutineScope.launch {
+            NavigationSidebarPrefs.saveMode(context, nextMode)
+        }
+    }
+
     val fontScale = LocalDensity.current.fontScale
     LiquidGlassBackdrop {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val layoutSpec = remember(maxWidth, maxHeight, fontScale) {
-                AdaptiveLayoutSpec.resolve(maxWidth.value, maxHeight.value, fontScale)
+            val layoutSpec = remember(maxWidth, maxHeight, fontScale, sidebarMode) {
+                AdaptiveLayoutSpec.resolve(maxWidth.value, maxHeight.value, fontScale, sidebarMode)
             }
             CompositionLocalProvider(LocalAdaptiveLayout provides layoutSpec) {
                 if (showPermissionsScreen) {
@@ -440,19 +468,47 @@ private fun ControlCenterApp() {
                             onBack = { showPermissionsScreen = false },
                         )
                     }
-                } else if (layoutSpec.navigationChrome == com.aether.dynamic.ui.NavigationChrome.NAV_RAIL) {
+                } else if (layoutSpec.navigationChrome == NavigationChrome.NAV_RAIL) {
                     Row(
                         Modifier
                             .fillMaxSize()
                             .statusBarsPadding()
                             .navigationBarsPadding(),
                     ) {
-                        LiquidGlassNavRail(
+                        LiquidGlassNavigationSidebar(
                             items = tabSpecs,
                             selected = currentTab,
+                            mode = sidebarMode,
+                            strings = strings,
                             onSelect = { currentTab = it },
+                            onModeChange = onSidebarModeChange,
                         )
-                        Box(Modifier.weight(1f).fillMaxSize()) { tabContent() }
+                        Column(Modifier.weight(1f).fillMaxSize()) {
+                            AnimatedVisibility(
+                                visible = sidebarMode == NavigationSidebarMode.COLLAPSED,
+                                enter = fadeIn(animationSpec = AetherGlassTheme.motion.fadeSpec()) +
+                                    expandVertically(animationSpec = AetherGlassTheme.motion.layoutSpring()),
+                                exit = fadeOut(animationSpec = AetherGlassTheme.motion.fadeSpec()) +
+                                    shrinkVertically(animationSpec = AetherGlassTheme.motion.layoutSpring()),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = layoutSpec.horizontalPaddingDp.dp,
+                                            top = 8.dp,
+                                            bottom = 2.dp,
+                                        ),
+                                ) {
+                                    LiquidGlassSidebarExpandHandle(
+                                        strings = strings,
+                                        onExpand = { onSidebarModeChange(lastOpenSidebarMode) },
+                                    )
+                                }
+                            }
+                            Box(Modifier.weight(1f).fillMaxSize()) { tabContent() }
+                        }
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
@@ -688,6 +744,8 @@ private fun HomeTab(
                     stopEnabled = stopEnabled,
                     onStart = onStart,
                     onStop = onStop,
+                    showBrandIcon = layout.navigationChrome == NavigationChrome.BOTTOM_BAR ||
+                        layout.sidebarMode == NavigationSidebarMode.COLLAPSED,
                 )
 
                 if (layout.useTwoColumns) {

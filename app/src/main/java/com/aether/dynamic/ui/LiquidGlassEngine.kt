@@ -84,17 +84,17 @@ half4 main(float2 coord) {
     half3 warmNeutral = half3(0.99, 0.99, 1.0);
     half3 specColor = mix(warmNeutral, coolNeutral, half(diag));
 
-    float pressBoost = 1.0 + uPress * 0.34;
-    float modeScale = (uIsDark > 0.5 ? 0.96 : 0.70) * clamp(uTierAlpha, 0.45, 1.25);
+    float pressBoost = 1.0 + uPress * 0.28;
+    float modeScale = (uIsDark > 0.5 ? 0.88 : 0.64) * clamp(uTierAlpha, 0.45, 1.18);
 
-    float coreAlpha = (uIsDark > 0.5 ? 0.03 : 0.07) * clamp(uTierAlpha, 0.45, 1.25);
-    float rimAlpha = rim * (0.14 + 0.07 * diag) * modeScale * pressBoost;
-    float lineAlpha = hairline * (0.28 + 0.22 * diag) * (uIsDark > 0.5 ? 0.98 : 0.90) * pressBoost;
-    float glazeAlpha = (topGlaze * 0.11 + caustic * 0.06) * modeScale * pressBoost;
+    float coreAlpha = (uIsDark > 0.5 ? 0.02 : 0.05) * clamp(uTierAlpha, 0.45, 1.18);
+    float rimAlpha = rim * (0.08 + 0.04 * diag) * modeScale * pressBoost;
+    float lineAlpha = hairline * (0.14 + 0.09 * diag) * (uIsDark > 0.5 ? 0.94 : 0.84) * pressBoost;
+    float glazeAlpha = (topGlaze * 0.07 + caustic * 0.04) * modeScale * pressBoost;
 
-    half tintWeight = half(clamp(uTint.a, 0.0, 0.28));
-    half3 rgb = specColor * half(rimAlpha + lineAlpha + glazeAlpha) + uTint.rgb * tintWeight * half(coreAlpha + rim * 0.10);
-    half a = half(clamp(coreAlpha + rimAlpha + lineAlpha + glazeAlpha, 0.0, 0.48));
+    half tintWeight = half(clamp(uTint.a, 0.0, 0.24));
+    half3 rgb = specColor * half(rimAlpha + lineAlpha + glazeAlpha) + uTint.rgb * tintWeight * half(coreAlpha + rim * 0.08);
+    half a = half(clamp(coreAlpha + rimAlpha + lineAlpha + glazeAlpha, 0.0, 0.30));
     return half4(rgb, a);
 }
 """
@@ -236,10 +236,10 @@ fun LiquidGlassSurface(
         ),
     )
     val borderWidth = when (tier) {
-        GlassSurfaceTier.SUBTLE -> 0.75.dp
-        GlassSurfaceTier.STANDARD -> 0.9.dp
-        GlassSurfaceTier.ELEVATED -> 1.05.dp
-        GlassSurfaceTier.FLOATING -> 1.15.dp
+        GlassSurfaceTier.SUBTLE -> 0.65.dp
+        GlassSurfaceTier.STANDARD -> 0.75.dp
+        GlassSurfaceTier.ELEVATED -> 0.85.dp
+        GlassSurfaceTier.FLOATING -> 0.90.dp
     }
 
     Box(
@@ -291,12 +291,23 @@ fun LiquidGlassSurface(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         palette.glassSpecularTop.copy(
-                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.28f)).coerceAtMost(0.92f),
+                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.24f)).coerceAtMost(0.72f),
                                         ),
                                         Color.Transparent,
                                     ),
                                     startY = 0f,
                                     endY = glazeH,
+                                ),
+                            )
+                            val bottomShadeH = (size.height * 0.24f).coerceAtMost(64.dp.toPx())
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        palette.glassShadowColor.copy(alpha = if (palette.isDark) 0.16f else 0.06f),
+                                    ),
+                                    startY = (size.height - bottomShadeH).coerceAtLeast(0f),
+                                    endY = size.height,
                                 ),
                             )
                         }
@@ -414,12 +425,23 @@ fun LiquidGlassSurface(
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
                                         palette.glassSpecularTop.copy(
-                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.28f)).coerceAtMost(0.92f),
+                                            alpha = (palette.glassSpecularTop.alpha * tierFillScale * (1f + pressFraction * 0.24f)).coerceAtMost(0.72f),
                                         ),
                                         Color.Transparent,
                                     ),
                                     startY = 0f,
                                     endY = glazeH,
+                                ),
+                            )
+                            val bottomShadeH = (size.height * 0.24f).coerceAtMost(64.dp.toPx())
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        palette.glassShadowColor.copy(alpha = if (palette.isDark) 0.14f else 0.05f),
+                                    ),
+                                    startY = (size.height - bottomShadeH).coerceAtLeast(0f),
+                                    endY = size.height,
                                 ),
                             )
                         },

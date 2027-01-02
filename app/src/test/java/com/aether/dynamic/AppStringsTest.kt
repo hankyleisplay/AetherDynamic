@@ -113,6 +113,10 @@ class AppStringsTest {
         assertDistinct("permChipAccess", en.permChipAccess, zh.permChipAccess)
         assertDistinct("permChipBattery", en.permChipBattery, zh.permChipBattery)
         assertDistinct("alignedToastMsg", en.alignedToastMsg(12), zh.alignedToastMsg(12))
+        assertDistinct("sidebarExpandDesc", en.sidebarExpandDesc, zh.sidebarExpandDesc)
+        assertDistinct("sidebarCompactDesc", en.sidebarCompactDesc, zh.sidebarCompactDesc)
+        assertDistinct("sidebarCollapseDesc", en.sidebarCollapseDesc, zh.sidebarCollapseDesc)
+        assertDistinct("sidebarOpenDesc", en.sidebarOpenDesc, zh.sidebarOpenDesc)
     }
 
     @Test

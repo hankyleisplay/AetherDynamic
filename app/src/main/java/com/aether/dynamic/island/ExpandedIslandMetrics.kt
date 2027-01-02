@@ -107,11 +107,13 @@ object ExpandedIslandMetrics {
             desired.coerceIn(minOf(304, maxPhoneW), minOf(404, maxPhoneW))
         }
 
-        val topOffsetDp = if (fillStatusBarGap) {
-            maxOf(0, (statusBarHeightDp - 14).coerceAtMost(userTopOffsetDp.coerceAtLeast(0)))
-        } else {
-            userTopOffsetDp.coerceAtLeast(0)
-        }
+        val topOffsetDp = OverlayRotationCoordinator.resolveSafeTopOffsetDp(
+            userTopOffsetDp = userTopOffsetDp,
+            statusBarHeightDp = statusBarHeightDp,
+            cutoutBottomDp = cutoutBottomDp,
+            expanded = true,
+            fillStatusBarGap = fillStatusBarGap,
+        )
 
         val effectiveCutoutBottom = maxOf(
             cutoutBottomDp.coerceAtLeast(0),

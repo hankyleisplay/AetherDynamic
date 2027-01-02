@@ -60,6 +60,7 @@ fun DashboardMasterHeader(
     onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    showBrandIcon: Boolean = false,
 ) {
     val palette = AetherGlassTheme.palette
     val statusLine = when {
@@ -87,6 +88,12 @@ fun DashboardMasterHeader(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                if (showBrandIcon) {
+                    LauncherAppIcon(
+                        size = 40.dp,
+                        contentDescription = "Aether Dynamic",
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Aether Dynamic",

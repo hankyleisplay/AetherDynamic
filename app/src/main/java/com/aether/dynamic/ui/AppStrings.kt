@@ -455,6 +455,10 @@ data class AppStrings(
     val permChipAccess: String get() = if (isEnglish) "Access" else "無障礙"
     val permChipBattery: String get() = if (isEnglish) "Battery" else "電池"
     fun alignedToastMsg(offsetDp: Int): String = if (isEnglish) "Aligned (top ${offsetDp}dp)" else "已自動對齊（頂距 ${offsetDp}dp）"
+    val sidebarExpandDesc: String get() = if (isEnglish) "Expand navigation sidebar" else "展開側邊導覽列"
+    val sidebarCompactDesc: String get() = if (isEnglish) "Switch to compact sidebar" else "切換精簡導覽列"
+    val sidebarCollapseDesc: String get() = if (isEnglish) "Collapse navigation sidebar" else "收合側邊導覽列"
+    val sidebarOpenDesc: String get() = if (isEnglish) "Open navigation menu" else "開啟導覽選單"
 
     fun timerRemainingText(formatted: String, paused: Boolean): String =
         if (isEnglish) {
@@ -783,8 +787,8 @@ object Strings {
         showOnLockDesc = "搭配「無障礙覆蓋」可在鎖屏直接顯示",
         redactLockTitle = "鎖定畫面隱藏通知內文",
         redactLockDesc = "只顯示 App 名稱，解鎖後顯示完整訊息",
-        hideLandscapeTitle = "橫向全螢幕自動隱藏",
-        hideLandscapeDesc = "看影片或玩遊戲時不擋畫面",
+        hideLandscapeTitle = "橫向時隱藏動態島",
+        hideLandscapeDesc = "預設關閉；開啟後在橫向畫面自動隱藏，返回直向時自動恢復",
         updateCardTitle = "應用程式更新",
         checkUpdateButton = "檢查更新",
         checkingUpdate = "檢查更新中…",
@@ -1033,8 +1037,8 @@ object Strings {
         showOnLockDesc = "Works with Accessibility overlay on supported devices",
         redactLockTitle = "Hide message content on lock screen",
         redactLockDesc = "Show app name only until unlocked",
-        hideLandscapeTitle = "Auto-hide in landscape",
-        hideLandscapeDesc = "Stay out of the way for videos and games",
+        hideLandscapeTitle = "Hide Dynamic Island in landscape",
+        hideLandscapeDesc = "Off by default; hides in landscape and restores automatically in portrait",
         updateCardTitle = "App Updates",
         checkUpdateButton = "Check for Updates",
         checkingUpdate = "Checking for updates…",

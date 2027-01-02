@@ -152,8 +152,21 @@ data class IslandSettings(
 object Prefs {
     private const val NAME = "aether_dynamic_prefs"
 
+    private const val KEY_PREF_SCHEMA_VERSION = "prefSchemaVersion"
+
     fun load(context: Context): IslandSettings {
         val p = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val storedSchema = p.getInt(KEY_PREF_SCHEMA_VERSION, 1)
+        val migratedHideInLandscape = OverlayRotationCoordinator.migrateHideInLandscape(
+            storedSchemaVersion = storedSchema,
+            storedHideInLandscape = p.getBoolean("hideInLandscape", false),
+        )
+        if (storedSchema < OverlayRotationCoordinator.PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN) {
+            p.edit {
+                putInt(KEY_PREF_SCHEMA_VERSION, OverlayRotationCoordinator.PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN)
+                putBoolean("hideInLandscape", migratedHideInLandscape)
+            }
+        }
         val rawTheme = p.getString("themeStyle", IslandThemeStyle.OBSIDIAN_OLED.name)
         val rawAnim = p.getString("animationStyle", AnimationStyle.FLUID_SPRING.name)
         val migratedTheme = if (rawTheme == "APPLE_OLED") IslandThemeStyle.OBSIDIAN_OLED.name else rawTheme
@@ -203,7 +216,7 @@ object Prefs {
             touchOutsideToCollapse = p.getBoolean("touchOutsideToCollapse", true),
             showOnLockscreen = p.getBoolean("showOnLockscreen", true),
             redactOnLockscreen = p.getBoolean("redactOnLockscreen", false),
-            hideInLandscape = p.getBoolean("hideInLandscape", false),
+            hideInLandscape = migratedHideInLandscape,
             hapticFeedback = p.getBoolean("hapticFeedback", true),
             themeStyle = enumValueOrDefault(migratedTheme, IslandThemeStyle.OBSIDIAN_OLED),
             animationStyle = enumValueOrDefault(migratedAnim, AnimationStyle.FLUID_SPRING),
@@ -223,6 +236,7 @@ object Prefs {
 
     fun save(context: Context, s: IslandSettings) {
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit {
+            putInt(KEY_PREF_SCHEMA_VERSION, OverlayRotationCoordinator.PREF_SCHEMA_VERSION_LANDSCAPE_OPT_IN)
             putBoolean("enabled", s.enabled)
             putString("appLanguage", s.language.name)
             putString("appThemeMode", s.appThemeMode.name)

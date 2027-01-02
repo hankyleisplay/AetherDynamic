@@ -33,9 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -57,6 +61,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -732,117 +738,316 @@ fun <T> LiquidGlassBottomBar(
 }
 
 /**
- * Slim frosted vertical navigation rail for medium/expanded screens (tablets & landscape).
- * Shows only the brand emblem and destinations — avoids duplicating service status shown in the header.
+ * Three-mode collapsible Liquid Glass navigation sidebar for medium/expanded screens
+ * (tablets, foldables, landscape, and wide split-screen windows):
+ * - [NavigationSidebarMode.EXPANDED] (`212dp`): Launcher icon + brand title + icon & full label
+ * - [NavigationSidebarMode.COMPACT] (`76dp`): Launcher icon + centered icon-only destinations
+ * - [NavigationSidebarMode.COLLAPSED] (`0dp`): Completely collapsed so main content reclaims full width
+ *
+ * Uses the real installed launcher icon via [LauncherAppIcon] and honors Reduce Motion.
  */
 @Composable
-fun <T> LiquidGlassNavRail(
+fun <T> LiquidGlassNavigationSidebar(
     items: List<NavTabSpec<T>>,
     selected: T,
+    mode: NavigationSidebarMode,
+    strings: AppStrings,
     onSelect: (T) -> Unit,
+    onModeChange: (NavigationSidebarMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = AetherGlassTheme.palette
     val motion = AetherGlassTheme.motion
     val shape = AetherShapes.navRail
-    LiquidGlassSurface(
-        modifier = modifier
-            .width(AdaptiveLayoutSpec.RAIL_WIDTH_DP.dp)
-            .fillMaxHeight()
-            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
-        shape = shape,
-        cornerRadiusDp = 26.dp,
-        tier = GlassSurfaceTier.FLOATING,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.navBarFill.copy(alpha = 0.58f))
-                .padding(horizontal = 8.dp, vertical = 14.dp),
+    val isExpanded = mode == NavigationSidebarMode.EXPANDED
+    val isCollapsed = mode == NavigationSidebarMode.COLLAPSED
+
+    val animatedWidth by animateDpAsState(
+        targetValue = NavigationSidebarSpec.widthDp(mode).dp,
+        animationSpec = motion.layoutSpring(),
+        label = "sidebarWidth",
+    )
+    val animatedStartPad by animateDpAsState(
+        targetValue = if (isCollapsed) 0.dp else 10.dp,
+        animationSpec = motion.layoutSpring(),
+        label = "sidebarStartPad",
+    )
+
+    if (animatedWidth > 1.dp) {
+        Box(
+            modifier = modifier
+                .width(animatedWidth + animatedStartPad)
+                .fillMaxHeight()
+                .clipToBounds()
+                .padding(start = animatedStartPad, top = 8.dp, bottom = 8.dp),
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            LiquidGlassSurface(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(palette.accent, palette.accentSecondary),
-                        ),
-                    ),
+                    .width(animatedWidth.coerceAtLeast(1.dp))
+                    .fillMaxHeight(),
+                shape = shape,
+                cornerRadiusDp = 26.dp,
+                tier = GlassSurfaceTier.FLOATING,
             ) {
-                Box(
-                    Modifier
-                        .width(22.dp)
-                        .height(10.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.86f)),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            items.forEach { spec ->
-                val isSelected = spec.tab == selected
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(
-                    targetValue = if (pressed && !motion.reduceMotion) 0.93f else 1f,
-                    animationSpec = motion.pressSpring(),
-                    label = "railItemScale",
-                )
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) palette.navActivePill else Color.Transparent,
-                    animationSpec = motion.fadeSpec(),
-                    label = "railBg",
-                )
-                val fg by animateColorAsState(
-                    targetValue = if (isSelected) palette.accent else palette.textSecondary,
-                    animationSpec = motion.fadeSpec(),
-                    label = "railFg",
-                )
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = if (isExpanded) Alignment.Start else Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .then(
-                            if (pressScale < 0.999f) {
-                                Modifier.graphicsLayer {
-                                    scaleX = pressScale
-                                    scaleY = pressScale
-                                }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(bg)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                        ) { onSelect(spec.tab) }
-                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                        .fillMaxSize()
+                        .background(palette.navBarFill.copy(alpha = 0.58f))
+                        .padding(horizontal = if (isExpanded) 12.dp else 8.dp, vertical = 14.dp),
                 ) {
-                    Icon(
-                        imageVector = spec.icon,
-                        contentDescription = spec.label,
-                        tint = fg,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = spec.label,
-                        color = fg,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // Brand header synced directly to the installed Adaptive Launcher Icon
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (isExpanded) 4.dp else 0.dp),
+                    ) {
+                        if (!isExpanded) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        LauncherAppIcon(
+                            size = if (isExpanded) 36.dp else 38.dp,
+                            contentDescription = "Aether Dynamic",
+                        )
+                        if (isExpanded) {
+                            Text(
+                                text = "Aether Dynamic",
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.25).sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    items.forEach { spec ->
+                        val isSelected = spec.tab == selected
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (pressed && !motion.reduceMotion) 0.94f else 1f,
+                            animationSpec = motion.pressSpring(),
+                            label = "railItemScale",
+                        )
+                        val bg by animateColorAsState(
+                            targetValue = if (isSelected) palette.navActivePill else Color.Transparent,
+                            animationSpec = motion.fadeSpec(),
+                            label = "railBg",
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (isSelected) palette.accent else palette.textSecondary,
+                            animationSpec = motion.fadeSpec(),
+                            label = "railFg",
+                        )
+                        val itemModifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = if (isExpanded) 48.dp else 52.dp)
+                            .then(
+                                if (pressScale < 0.999f) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = pressScale
+                                        scaleY = pressScale
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(bg)
+                            .semantics {
+                                this.selected = isSelected
+                            }
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Tab,
+                            ) { onSelect(spec.tab) }
+
+                        if (isExpanded) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = itemModifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = spec.icon,
+                                    contentDescription = null,
+                                    tint = fg,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = spec.label,
+                                    color = fg,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = itemModifier.padding(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = spec.icon,
+                                    contentDescription = spec.label,
+                                    tint = fg,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    // Bottom mode controls (44dp minimum touch targets with bilingual a11y labels)
+                    if (isExpanded) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            SidebarModeIconButton(
+                                icon = Icons.Filled.ChevronLeft,
+                                contentDescription = strings.sidebarCompactDesc,
+                                onClick = { onModeChange(NavigationSidebarMode.COMPACT) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SidebarModeIconButton(
+                                icon = Icons.Filled.KeyboardDoubleArrowLeft,
+                                contentDescription = strings.sidebarCollapseDesc,
+                                onClick = { onModeChange(NavigationSidebarMode.COLLAPSED) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            SidebarModeIconButton(
+                                icon = Icons.Filled.ChevronRight,
+                                contentDescription = strings.sidebarExpandDesc,
+                                onClick = { onModeChange(NavigationSidebarMode.EXPANDED) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            SidebarModeIconButton(
+                                icon = Icons.Filled.ChevronLeft,
+                                contentDescription = strings.sidebarCollapseDesc,
+                                onClick = { onModeChange(NavigationSidebarMode.COLLAPSED) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SidebarModeIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = AetherGlassTheme.palette
+    val motion = AetherGlassTheme.motion
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !motion.reduceMotion) 0.92f else 1f,
+        animationSpec = motion.pressSpring(),
+        label = "sidebarModeBtnScale",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            .then(
+                if (pressScale < 0.999f) {
+                    Modifier.graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.glassSubtleFill)
+            .border(0.75.dp, palette.glassBorderTop, RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = palette.textSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * Compact floating glass pill handle shown in a dedicated top row when the tablet sidebar
+ * is in [NavigationSidebarMode.COLLAPSED] mode so users can re-open it without overlapping cards.
+ */
+@Composable
+fun LiquidGlassSidebarExpandHandle(
+    strings: AppStrings,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = AetherGlassTheme.palette
+    LiquidGlassSurface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 44.dp),
+        shape = CircleShape,
+        cornerRadiusDp = 22.dp,
+        tier = GlassSurfaceTier.FLOATING,
+        onClick = onExpand,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Menu,
+                contentDescription = strings.sidebarOpenDesc,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+            LauncherAppIcon(
+                size = 24.dp,
+                contentDescription = null,
+            )
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
